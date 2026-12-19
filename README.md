@@ -57,11 +57,11 @@ Installers locally: `installer/macos/build_pkg.sh <vst3> <version> <outdir>` (ma
 
 ## Releases
 
-Every push builds and tests on GitHub Actions. Pushing a tag such as `v1.0.0`
+Every push builds and tests on GitHub Actions. Pushing a version tag such as `1.0` or `v1.0.0`
 also creates a GitHub Release with both installers attached:
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag 1.0 && git push origin 1.0
 ```
 
 ## License notes
