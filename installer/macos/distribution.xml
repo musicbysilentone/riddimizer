@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>RIDDIMIZER @VERSION@</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="vst3"/>
+    </choices-outline>
+    <choice id="vst3" title="RIDDIMIZER VST3">
+        <pkg-ref id="com.silentone.riddimizer.vst3"/>
+    </choice>
+    <pkg-ref id="com.silentone.riddimizer.vst3" version="@VERSION@">RIDDIMIZER-vst3.pkg</pkg-ref>
+</installer-gui-script>

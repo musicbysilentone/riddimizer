@@ -1,0 +1,72 @@
+# RIDDIMIZER
+
+Sample-driven **riddim dubstep bass synth** (VST3, macOS + Windows).
+
+Drop any audio into it. RIDDIMIZER analyses the sample (its "DNA": root pitch,
+noisiness, brightness, attack), turns it into an oscillator and pushes it
+through a riddim-style chain: tempo-synced triplet chops, comb filter, drive,
+negative-feedback flanger, chorus and OTT, with a clean mono sub underneath.
+One click on **RIDDIMIZE** builds a new patch from the same sample.
+
+![RIDDIMIZER](docs/screenshot.png)
+
+## Download
+
+Grab the latest build from **Releases** (tagged versions) or from the
+**Actions** tab (every push):
+
+| Platform | File | Installs to |
+|---|---|---|
+| macOS 11+ (Apple Silicon + Intel) | `RIDDIMIZER-x.y.z-macOS-Installer.pkg` | `/Library/Audio/Plug-Ins/VST3` |
+| Windows 10/11 x64 | `RIDDIMIZER-x.y.z-Windows-Setup.exe` | `C:\Program Files\Common Files\VST3` |
+
+Plain `.zip` files with just the `.vst3` bundle are attached too.
+
+> The installers are **not code-signed** yet. On macOS right-click the `.pkg` →
+> *Open* (or allow it in *System Settings → Privacy & Security*). On Windows
+> click *More info → Run anyway* in SmartScreen.
+
+## Quick start
+
+1. Load RIDDIMIZER as an instrument, hold a low note (D1–G1 is the sweet spot).
+2. Drag any audio file onto the waveform (or click it to browse).
+3. Hit **RIDDIMIZE** until something bites. Use `<` `>` to go back through results, **LOCK** a block to keep it.
+4. Shape it with the five macros: **GRIT**, **WUB**, **METAL**, **SQUASH**, **FLOW**.
+5. Notes 24–27 trigger fills: gunshot, stop, reverse, bend.
+
+Full manual (Czech): [docs/USER_GUIDE.cs.md](docs/USER_GUIDE.cs.md) · How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+## Building from source
+
+Requirements: CMake ≥ 3.22, a C++20 compiler (Xcode 15+, Visual Studio 2022, GCC 12+). JUCE 9.0.7 is fetched automatically.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target Riddimizer_VST3
+```
+
+The plugin ends up in `build/Riddimizer_artefacts/Release/VST3/RIDDIMIZER.vst3`.
+
+Options:
+
+- `-DJUCE_DIR=/path/to/JUCE` – use a local JUCE checkout instead of downloading
+- `-DRIDDIMIZER_STANDALONE=ON` – also build a standalone app
+- `-DRIDDIMIZER_BUILD_TESTS=ON` – build `RiddimizerRenderTest`, an offline test that renders every engine mode and several RIDDIMIZE seeds to WAV, checks for NaN/silence/clipping, round-trips the plugin state and saves an editor screenshot
+
+Installers locally: `installer/macos/build_pkg.sh <vst3> <version> <outdir>` (macOS) or Inno Setup with `installer/windows/riddimizer.iss` (Windows).
+
+## Releases
+
+Every push builds and tests on GitHub Actions. Pushing a tag such as `v0.1.0`
+also creates a GitHub Release with both installers attached:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+## License notes
+
+RIDDIMIZER is built on [JUCE](https://juce.com), which is dual-licensed (AGPLv3 or
+a commercial/personal JUCE licence), and on the Steinberg VST3 SDK. Choose a
+licence for this repository that is compatible with how you plan to distribute
+the plugin.
