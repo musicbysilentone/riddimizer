@@ -22,6 +22,23 @@ Grab the latest build from **Releases** (tagged versions) or from the
 
 Plain `.zip` files with just the `.vst3` bundle are attached too.
 
+### One-command install (newest build)
+
+macOS (Terminal):
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/musicbysilentone/riddimizer/main/install.sh)"
+```
+
+Windows (PowerShell as Administrator):
+
+```powershell
+irm https://raw.githubusercontent.com/musicbysilentone/riddimizer/main/install.ps1 | iex
+```
+
+The script installs the GitHub CLI if needed, asks you to log in to GitHub once,
+downloads the newest successful build and runs the installer.
+
 > The installers are **not code-signed** yet. On macOS right-click the `.pkg` →
 > *Open* (or allow it in *System Settings → Privacy & Security*). On Windows
 > click *More info → Run anyway* in SmartScreen.
