@@ -1,8 +1,8 @@
 ; Inno Setup script for RIDDIMIZER (VST3, 64-bit)
-; Build: ISCC.exe /DAppVersion=0.1.0 /DVst3Dir=path\to\RIDDIMIZER.vst3 /Odist riddimizer.iss
+; Build: ISCC.exe /DAppVersion=1.0.0 /DVst3Dir=path\to\RIDDIMIZER.vst3 /Odist riddimizer.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "1.0.0"
 #endif
 #ifndef Vst3Dir
   #define Vst3Dir "..\..\build\Riddimizer_artefacts\Release\VST3\RIDDIMIZER.vst3"
