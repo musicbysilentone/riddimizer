@@ -11,6 +11,12 @@ static inline float softLimit (float x) noexcept
     return x < 0.0f ? -y : y;
 }
 
+namespace
+{
+    constexpr float kLevelTargetDb = -16.0f;   // RMS target for level match
+    constexpr double kLearnSeconds = 1.5;      // seconds of held notes to measure
+}
+
 RiddimProcessor::RiddimProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "RIDDIMIZER", createParameterLayout())
@@ -34,16 +40,17 @@ void RiddimProcessor::prepareToPlay (double sampleRate, int)
     sr = sampleRate;
     engine.prepare (sr, kChunk);
     fx.prepare (sr, kChunk);
+    mdist.prepare (sr, kChunk);
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) kChunk, 2 };
     mainHp.prepare (spec);
     mainHp.setType (juce::dsp::LinkwitzRileyFilterType::highpass);
     mainHpFreq = -1.0f;
     work.setSize (5, kChunk);
-    rmsState = 0.0f;
+    appliedLevelDb = learnedDb.load();
 }
 
 //==============================================================================
-void RiddimProcessor::readParams (EngineParams& e, FxParams& f, float& xover, float& outDb, bool& autoLvl) const
+void RiddimProcessor::readParams (EngineParams& e, FxParams& f, OutParams& o) const
 {
     const float grit = pf (ID::grit), metal = pf (ID::metal), squash = pf (ID::squash);
 
@@ -56,6 +63,17 @@ void RiddimProcessor::readParams (EngineParams& e, FxParams& f, float& xover, fl
     e.fm = juce::jlimit (0.0f, 1.5f, pf (ID::fm) + (grit - 0.5f) * 0.4f);
     e.ratio = pf (ID::ratio);
     e.fold = pf (ID::fold);
+    e.regStart = pf (ID::regStart);
+    e.regEnd = pf (ID::regEnd);
+    e.playSpeed = pf (ID::playSpeed);
+    e.sampleSemis = 12.0f * pf (ID::smpOct) + pf (ID::smpSemi) + pf (ID::smpFine) * 0.01f;
+    e.tuneMode = (int) pf (ID::tuneMode);
+    e.ampA = pf (ID::ampA);
+    e.ampD = pf (ID::ampD);
+    e.ampS = pf (ID::ampS);
+    e.ampR = pf (ID::ampR);
+    e.fadeIn = pf (ID::fadeIn);
+    e.fadeOut = pf (ID::fadeOut);
     e.subLevelDb = pf (ID::subLevel);
     e.subOct = (int) pf (ID::subOct);
     e.subShape = pf (ID::subShape);
@@ -103,11 +121,21 @@ void RiddimProcessor::readParams (EngineParams& e, FxParams& f, float& xover, fl
     f.clipCeilDb = pf (ID::clipCeil);
     f.eqFreq = pf (ID::eqFreq);
     f.eqGainDb = pf (ID::eqGain);
-    f.noteHz = engine.currentNoteHz();
+    f.noteHz = engine.currentNoteHz() * (e.tuneMode == 0 ? std::exp2 (e.sampleSemis / 12.0f) : 1.0f);
 
-    xover = pf (ID::xover);
-    outDb = pf (ID::outGain);
-    autoLvl = pf (ID::autoLevel) > 0.5f;
+    o.xover = pf (ID::xover);
+    o.outDb = pf (ID::outGain);
+    o.autoLvl = pf (ID::autoLevel) > 0.5f;
+    const bool mainMute = pf (ID::mainMute) > 0.5f, mainSolo = pf (ID::mainSolo) > 0.5f;
+    const bool subMute = pf (ID::subMute) > 0.5f, subSolo = pf (ID::subSolo) > 0.5f;
+    const bool anySolo = mainSolo || subSolo;
+    o.mainOn = ! mainMute && (! anySolo || mainSolo);
+    o.subOn = ! subMute && (! anySolo || subSolo);
+    o.mdOn = pf (ID::mdOn) > 0.5f;
+    o.mdType = (int) pf (ID::mdType);
+    o.mdDrive = pf (ID::mdDrive);
+    o.mdTone = pf (ID::mdTone);
+    o.mdMix = pf (ID::mdMix);
 }
 
 void RiddimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -135,8 +163,15 @@ void RiddimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         appliedGuiFills = gf;
     }
 
-    EngineParams ep; FxParams fp; float xover, outDb; bool autoLvl;
-    readParams (ep, fp, xover, outDb, autoLvl);
+    if (relearn.exchange (false))
+    {
+        learning.store (true);
+        learnEnergy = 0.0;
+        learnCount = 0;
+    }
+
+    EngineParams ep; FxParams fp; OutParams op;
+    readParams (ep, fp, op);
 
     HostTime ht;
     if (auto* ph = getPlayHead())
@@ -147,16 +182,17 @@ void RiddimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             ht.playing = pos->getIsPlaying();
         }
     ht.bpm = juce::jlimit (40.0, 300.0, ht.bpm);
+    lastBpm.store (ht.bpm);
 
-    if (std::abs (xover - mainHpFreq) > 0.1f) { mainHp.setCutoffFrequency (xover); mainHpFreq = xover; }
+    if (std::abs (op.xover - mainHpFreq) > 0.1f) { mainHp.setCutoffFrequency (op.xover); mainHpFreq = op.xover; }
 
     const int total = buffer.getNumSamples();
     const int nCh = buffer.getNumChannels();
     auto midiIt = midi.cbegin();
-    const float outGain = dsp::dbToGain (outDb);
-    const float rmsCoef = std::exp (-1.0f / (0.3f * (float) sr));
-    const float agCoef = std::exp (-1.0f / (0.5f * (float) sr));
-    const float agFast = std::exp (-1.0f / (0.03f * (float) sr));
+    const float outGain = dsp::dbToGain (op.outDb);
+    const float levelSmooth = 1.0f - std::exp (-1.0f / (0.05f * (float) sr));
+    const float levelTarget = op.autoLvl ? learnedDb.load() : 0.0f;
+    const float mainG = op.mainOn ? 1.0f : 0.0f, subG = op.subOn ? 1.0f : 0.0f;
     float pk[2] { 0.0f, 0.0f };
 
     for (int chunkStart = 0; chunkStart < total; chunkStart += kChunk)
@@ -192,24 +228,30 @@ void RiddimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
         for (int i = 0; i < n; ++i)
         {
-            float l = mainHp.processSample (0, L[i]) + subP[i];
-            float r = mainHp.processSample (1, R[i]) + subP[i];
+            L[i] = mainHp.processSample (0, L[i]) * mainG + subP[i] * subG;
+            R[i] = mainHp.processSample (1, R[i]) * mainG + subP[i] * subG;
+        }
+        if (op.mdOn) mdist.process (L, R, n, op.mdType, op.mdDrive, op.mdTone, op.mdMix);
 
-            const float e = 0.5f * (l * l + r * r);
-            rmsState = e + rmsCoef * (rmsState - e);
-            if (autoLvl)
+        const bool held = engine.isGateHeld();
+        for (int i = 0; i < n; ++i)
+        {
+            float l = L[i], r = R[i];
+
+            // learn loudness only while notes are held, then freeze it
+            if (learning.load (std::memory_order_relaxed) && held)
             {
-                const float rmsDb = 10.0f * std::log10 (rmsState + 1.0e-12f);
-                if (rmsDb > -50.0f)
+                learnEnergy += 0.5 * ((double) l * l + (double) r * r);
+                if (++learnCount >= (int) (kLearnSeconds * sr))
                 {
-                    const float target = juce::jlimit (-18.0f, 12.0f, -16.0f - rmsDb);
-                    const float k = target < autoGainDb ? agFast : agCoef; // duck fast, rise slowly
-                    autoGainDb = target + k * (autoGainDb - target);
+                    const double rmsDb = 10.0 * std::log10 (learnEnergy / learnCount + 1.0e-12);
+                    learnedDb.store (rmsDb < -70.0 ? 0.0f : juce::jlimit (-18.0f, 12.0f, kLevelTargetDb - (float) rmsDb));
+                    learning.store (false);
                 }
             }
-            else autoGainDb *= agCoef;
+            appliedLevelDb += levelSmooth * (levelTarget - appliedLevelDb);
 
-            const float g = outGain * dsp::dbToGain (autoGainDb);
+            const float g = outGain * dsp::dbToGain (appliedLevelDb);
             l = softLimit (l * g);
             r = softLimit (r * g);
             pk[0] = std::max (pk[0], std::abs (l));
@@ -230,11 +272,111 @@ void RiddimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 }
 
 //==============================================================================
+juce::String RiddimProcessor::renderName (int what)
+{
+    static const char* names[] { "GUNSHOT", "STOP", "REVERSE", "BEND", "LOOP" };
+    return names[juce::jlimit (0, 4, what)];
+}
+
+juce::File RiddimProcessor::renderToWav (int what)
+{
+    auto smp = uiSample;
+    if (smp == nullptr) return {};
+    const double rsr = sr > 0.0 ? sr : 48000.0;
+    const double bpm = lastBpm.load();
+    const int noteNum = engine.lastNote();
+
+    EngineParams ep; FxParams fp; OutParams op;
+    readParams (ep, fp, op);
+    ep.retrig = true;
+    fp.noteHz = (float) juce::MidiMessage::getMidiNoteInHertz (noteNum) * std::exp2 (ep.sampleSemis / 12.0f);
+
+    double beats = 4.0;
+    if (what == FillGunshot) beats = 1.0;
+    else if (what == FillStop) beats = 2.0;
+    else if (what == 4) beats = juce::jmax (1.0, std::ceil (ep.length * rateToBeats (ep.rate) - 1.0e-6));
+    const int noteSamples = (int) (beats * 60.0 / bpm * rsr);
+    const int tail = (int) (rsr * (ep.ampR * 0.001 + 0.15));
+    const int total = noteSamples + tail;
+
+    Engine e; FxChain f; MasterDist md;
+    juce::dsp::LinkwitzRileyFilter<float> hp;
+    e.prepare (rsr, kChunk); f.prepare (rsr, kChunk); md.prepare (rsr, kChunk);
+    juce::dsp::ProcessSpec spec { rsr, (juce::uint32) kChunk, 2 };
+    hp.prepare (spec); hp.setType (juce::dsp::LinkwitzRileyFilterType::highpass); hp.setCutoffFrequency (op.xover);
+    e.setSample (smp.get());
+
+    HostTime ht; ht.bpm = bpm; ht.playing = false;
+    juce::AudioBuffer<float> out (2, total), w (5, kChunk);
+    const float g = dsp::dbToGain (op.outDb + (op.autoLvl ? learnedDb.load() : 0.0f));
+
+    e.noteOn (noteNum, 1.0f);
+    if (what >= 0 && what < kNumFills && what != FillStop) e.setFill (what, true);
+
+    for (int pos = 0; pos < total; pos += kChunk)
+    {
+        const int n = std::min (kChunk, total - pos);
+        if (pos <= noteSamples && pos + n > noteSamples)
+        {
+            // split exactly at note-off
+            const int a = noteSamples - pos;
+            if (a > 0) e.render (ep, ht, 0, w.getWritePointer (0), w.getWritePointer (1), w.getWritePointer (2), 0, a);
+            e.noteOff (noteNum);
+            for (int fl = 0; fl < kNumFills; ++fl) e.setFill (fl, false);
+            e.render (ep, ht, 0, w.getWritePointer (0), w.getWritePointer (1), w.getWritePointer (2), a, n - a);
+        }
+        else
+        {
+            if (what == FillStop && pos >= noteSamples / 2) e.setFill (FillStop, true);
+            e.render (ep, ht, 0, w.getWritePointer (0), w.getWritePointer (1), w.getWritePointer (2), 0, n);
+        }
+        float* L = w.getWritePointer (3);
+        float* R = w.getWritePointer (4);
+        f.process (fp, w.getReadPointer (0), w.getReadPointer (2), L, R, n);
+        const float* sub = w.getReadPointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            L[i] = hp.processSample (0, L[i]) * (op.mainOn ? 1.0f : 0.0f) + sub[i] * (op.subOn ? 1.0f : 0.0f);
+            R[i] = hp.processSample (1, R[i]) * (op.mainOn ? 1.0f : 0.0f) + sub[i] * (op.subOn ? 1.0f : 0.0f);
+        }
+        if (op.mdOn) md.process (L, R, n, op.mdType, op.mdDrive, op.mdTone, op.mdMix);
+        for (int i = 0; i < n; ++i)
+        {
+            out.setSample (0, pos + i, softLimit (L[i] * g));
+            out.setSample (1, pos + i, softLimit (R[i] * g));
+        }
+    }
+
+    auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("RIDDIMIZER").getChildFile ("Renders");
+    dir.createDirectory();
+    auto noteName = juce::MidiMessage::getMidiNoteName (noteNum, true, true, 3).replace ("#", "s");
+    auto file = dir.getChildFile ("RIDDIMIZER " + renderName (what) + " " + noteName + " "
+                                  + juce::String (juce::roundToInt (bpm)) + "bpm seed" + juce::String (seed).paddedLeft ('0', 4) + ".wav")
+                   .getNonexistentSibling (false);
+
+    juce::WavAudioFormat wav;
+    if (auto os = file.createOutputStream())
+    {
+        std::unique_ptr<juce::AudioFormatWriter> wr (wav.createWriterFor (os.get(), rsr, 2, 24, {}, 0));
+        if (wr != nullptr)
+        {
+            os.release();
+            wr->writeFromAudioSampleBuffer (out, 0, total);
+            return file;
+        }
+    }
+    return {};
+}
+
+//==============================================================================
 void RiddimProcessor::pushToAudio (std::shared_ptr<const SampleData> s)
 {
     uiSample = s;
-    const juce::SpinLock::ScopedLockType sl (swapLock);
-    pending = std::move (s);
+    {
+        const juce::SpinLock::ScopedLockType sl (swapLock);
+        pending = std::move (s);
+    }
+    relearnLevel();
 }
 
 void RiddimProcessor::timerCallback()
@@ -280,6 +422,33 @@ bool RiddimProcessor::loadSampleSync (const juce::File& f)
     return true;
 }
 
+static juce::Array<juce::File> audioFilesNextTo (const juce::File& f)
+{
+    auto files = f.getParentDirectory().findChildFiles (juce::File::findFiles, false, "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+    return files;
+}
+
+void RiddimProcessor::browseSample (int delta)
+{
+    if (uiSample == nullptr || ! uiSample->file.existsAsFile()) return;
+    auto files = audioFilesNextTo (uiSample->file);
+    if (files.isEmpty()) return;
+    int idx = files.indexOf (uiSample->file);
+    if (idx < 0) idx = 0;
+    idx = ((idx + delta) % files.size() + files.size()) % files.size();
+    loadSampleAsync (files[idx]);
+}
+
+juce::String RiddimProcessor::getFolderPosition() const
+{
+    if (uiSample == nullptr || ! uiSample->file.existsAsFile()) return {};
+    auto files = audioFilesNextTo (uiSample->file);
+    const int idx = files.indexOf (uiSample->file);
+    return idx < 0 ? juce::String() : juce::String (idx + 1) + "/" + juce::String (files.size());
+}
+
 //==============================================================================
 void RiddimProcessor::riddimizeNow()
 {
@@ -294,6 +463,7 @@ void RiddimProcessor::riddimizeNow()
     history.push_back (snap);
     if (history.size() > 64) history.erase (history.begin());
     historyPos = (int) history.size() - 1;
+    relearnLevel();
     sendChangeMessage();
 }
 
@@ -306,12 +476,13 @@ void RiddimProcessor::historyStep (int delta)
     auto t = history[(size_t) np].createCopy();
     if (t.hasProperty ("seed")) seed = (juce::uint32) (int) t.getProperty ("seed");
     apvts.replaceState (t);
+    relearnLevel();
     sendChangeMessage();
 }
 
 juce::String RiddimProcessor::getPatchName() const
 {
-    const auto nm = uiSample ? uiSample->name : juce::String ("—");
+    const auto nm = uiSample ? uiSample->name : juce::String ("-");
     return nm + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + "seed " + juce::String (seed).paddedLeft ('0', 4);
 }
 
@@ -322,6 +493,7 @@ void RiddimProcessor::selectAB (int slot)
     if (! abSlots[(size_t) slot].isValid()) abSlots[(size_t) slot] = apvts.copyState();
     apvts.replaceState (abSlots[(size_t) slot].createCopy());
     abSlot = slot;
+    relearnLevel();
     sendChangeMessage();
 }
 
@@ -338,6 +510,7 @@ void RiddimProcessor::getStateInformation (juce::MemoryBlock& dest)
     auto st = apvts.copyState();
     juce::ValueTree extra ("RIDDIM");
     extra.setProperty ("seed", (int) seed, nullptr);
+    extra.setProperty ("levelDb", learnedDb.load(), nullptr);
     extra.setProperty ("lockEngine", locks.engine, nullptr);
     extra.setProperty ("lockSub", locks.sub, nullptr);
     extra.setProperty ("lockRhythm", locks.rhythm, nullptr);
@@ -400,6 +573,14 @@ void RiddimProcessor::setStateInformation (const void* data, int size)
         else if (path.existsAsFile())
         {
             loadSampleSync (path);
+        }
+
+        // a saved project keeps its learned level, so it sounds the same when reopened
+        if (extra.hasProperty ("levelDb"))
+        {
+            learnedDb.store ((float) extra.getProperty ("levelDb"));
+            relearn.store (false);
+            learning.store (false);
         }
     }
     sendChangeMessage();

@@ -233,50 +233,79 @@ void StepEditor::mouseUp (const juce::MouseEvent&) { dragStep = -1; draggingGate
 //==============================================================================
 WaveView::WaveView (RiddimProcessor& p) : proc (p) { startTimerHz (30); }
 
+int WaveView::markerAt (float x) const
+{
+    const float rs = proc.apvts.getRawParameterValue (ID::regStart)->load();
+    const float re = proc.apvts.getRawParameterValue (ID::regEnd)->load();
+    if (std::abs (x - xFor (rs)) < 8.0f) return 0;
+    if (std::abs (x - xFor (re)) < 8.0f) return 1;
+    return -1;
+}
+
 void WaveView::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     g.setColour (Col::inset);
     g.fillRoundedRectangle (r, 8.0f);
-    juce::Path border; border.addRoundedRectangle (r.reduced (0.5f), 8.0f);
-    juce::Path dashed; const float d[] { 4.0f, 3.0f };
-    juce::PathStrokeType (1.0f).createDashedStroke (dashed, border, d, 2);
-    g.setColour (hover ? Col::accent : Col::track.brighter (0.3f));
-    g.fillPath (dashed);
 
     auto s = proc.getSample();
-    const float mid = r.getCentreY(), half = r.getHeight() * 0.42f;
+    const auto in = inner();
+    const float mid = r.getCentreY(), half = r.getHeight() * 0.40f;
     if (s && ! s->overview.empty())
     {
         g.setColour (Col::accent.withAlpha (0.38f));
         const int n = (int) s->overview.size();
         for (int i = 0; i < n; ++i)
         {
-            const float x = r.getX() + 4.0f + (r.getWidth() - 8.0f) * (float) i / (float) (n - 1);
+            const float x = in.getX() + in.getWidth() * (float) i / (float) (n - 1);
             const float a = s->overview[(size_t) i] * half;
             g.drawVerticalLine ((int) x, mid - a, mid + a);
         }
     }
 
+    // region: dim everything outside start..end
+    const float rs = proc.apvts.getRawParameterValue (ID::regStart)->load();
+    const float re = proc.apvts.getRawParameterValue (ID::regEnd)->load();
+    const float lo = std::min (rs, re), hi = std::max (rs, re);
+    g.setColour (Col::bg.withAlpha (0.65f));
+    g.fillRect (juce::Rectangle<float> (r.getX(), r.getY(), xFor (lo) - r.getX(), r.getHeight()));
+    g.fillRect (juce::Rectangle<float> (xFor (hi), r.getY(), r.getRight() - xFor (hi), r.getHeight()));
+    for (int m = 0; m < 2; ++m)
+    {
+        const float x = xFor (m == 0 ? rs : re);
+        g.setColour (Col::sub);
+        g.fillRect (juce::Rectangle<float> (x - 1.0f, r.getY(), 2.0f, r.getHeight()));
+        juce::Path flag;
+        if (m == 0) flag.addTriangle (x, r.getY(), x + 9.0f, r.getY(), x, r.getY() + 9.0f);
+        else        flag.addTriangle (x, r.getY(), x - 9.0f, r.getY(), x, r.getY() + 9.0f);
+        g.fillPath (flag);
+    }
+
+    // scan position (param) + live read position
     const float scanParam = proc.apvts.getRawParameterValue (ID::scan)->load();
-    const float scanLive = proc.getCurrentScan();
+    const float pos = lo + (hi - lo) * scanParam;
+    const float live = proc.getCurrentScan();
     const float grainMs = proc.apvts.getRawParameterValue (ID::grain)->load();
     const float dur = s ? (float) s->durationSeconds() : 1.0f;
-    const float winW = juce::jlimit (6.0f, r.getWidth() * 0.5f, r.getWidth() * grainMs * 0.001f / juce::jmax (0.05f, dur));
-    const float xs = r.getX() + 4.0f + (r.getWidth() - 8.0f) * scanParam;
-    const float xl = r.getX() + 4.0f + (r.getWidth() - 8.0f) * scanLive;
+    const float winW = juce::jlimit (6.0f, in.getWidth() * 0.5f, in.getWidth() * grainMs * 0.001f / juce::jmax (0.05f, dur));
     g.setColour (Col::accent.withAlpha (0.12f));
-    g.fillRect (juce::Rectangle<float> (xs, r.getY(), winW, r.getHeight()));
+    g.fillRect (juce::Rectangle<float> (xFor (pos), r.getY(), winW, r.getHeight()));
     g.setColour (Col::accent);
-    g.fillRect (juce::Rectangle<float> (xs - 1.0f, r.getY(), 2.0f, r.getHeight()));
-    g.setColour (Col::text.withAlpha (0.6f));
-    g.fillRect (juce::Rectangle<float> (xl - 0.5f, r.getY() + 6.0f, 1.0f, r.getHeight() - 12.0f));
+    g.fillRect (juce::Rectangle<float> (xFor (pos) - 1.0f, r.getY(), 2.0f, r.getHeight()));
+    g.setColour (Col::text.withAlpha (0.7f));
+    g.fillRect (juce::Rectangle<float> (xFor (live) - 0.5f, r.getY() + 6.0f, 1.0f, r.getHeight() - 12.0f));
+
+    juce::Path border; border.addRoundedRectangle (r.reduced (0.5f), 8.0f);
+    juce::Path dashed; const float d[] { 4.0f, 3.0f };
+    juce::PathStrokeType (1.0f).createDashedStroke (dashed, border, d, 2);
+    g.setColour (hover ? Col::accent : Col::track.brighter (0.3f));
+    g.fillPath (dashed);
 
     g.setFont (Fonts::mono (10.0f));
     g.setColour (Col::muted);
     const auto hint = proc.isAnalysing() ? juce::String ("ANALYSING...")
-                    : juce::String ("DROP ANY AUDIO / CLICK TO LOAD");
-    g.drawText (hint, r.reduced (8.0f, 5.0f), juce::Justification::topLeft);
+                    : juce::String ("DROP AUDIO / CLICK TO LOAD / DRAG MARKERS");
+    g.drawText (hint, r.reduced (12.0f, 5.0f), juce::Justification::topLeft);
     g.setColour (Col::accent);
     g.drawText ("SCAN " + juce::String (juce::roundToInt (scanParam * 100)) + "%", r.reduced (8.0f, 5.0f), juce::Justification::bottomRight);
     if (proc.getLastError().isNotEmpty())
@@ -286,8 +315,35 @@ void WaveView::paint (juce::Graphics& g)
     }
 }
 
+void WaveView::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (markerAt ((float) e.x) >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::PointingHandCursor);
+}
+
+void WaveView::mouseDown (const juce::MouseEvent& e)
+{
+    dragMarker = markerAt ((float) e.x);
+    if (dragMarker >= 0)
+        if (auto* p = proc.apvts.getParameter (dragMarker == 0 ? ID::regStart : ID::regEnd)) p->beginChangeGesture();
+}
+
+void WaveView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragMarker < 0) return;
+    auto in = inner();
+    const float v = juce::jlimit (0.0f, 1.0f, ((float) e.x - in.getX()) / in.getWidth());
+    if (auto* p = proc.apvts.getParameter (dragMarker == 0 ? ID::regStart : ID::regEnd))
+        p->setValueNotifyingHost (p->convertTo0to1 (v));
+}
+
 void WaveView::mouseUp (const juce::MouseEvent& e)
 {
+    if (dragMarker >= 0)
+    {
+        if (auto* p = proc.apvts.getParameter (dragMarker == 0 ? ID::regStart : ID::regEnd)) p->endChangeGesture();
+        dragMarker = -1;
+        return;
+    }
     if (! e.mouseWasClicked()) return;
     chooser = std::make_unique<juce::FileChooser> ("Load a sample", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -400,4 +456,159 @@ void FxCard::resized()
     if (knobs.isEmpty()) return;
     const int w = r.getWidth() / knobs.size();
     for (auto* k : knobs) k->setBounds (r.removeFromLeft (w));
+}
+
+//==============================================================================
+SmallToggle::SmallToggle (APVTS& s, const juce::String& id, const juce::String& text, juce::Colour on)
+    : juce::TextButton (text), onColour (on)
+{
+    setClickingTogglesState (true);
+    att = std::make_unique<APVTS::ButtonAttachment> (s, id, *this);
+}
+
+void SmallToggle::paintButton (juce::Graphics& g, bool over, bool)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const bool on = getToggleState();
+    g.setColour (on ? onColour : Col::button);
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (on ? onColour : (over ? Col::muted : Col::track));
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    g.setColour (on ? Col::bg : Col::text2);
+    g.setFont (Fonts::ui (12.0f, true));
+    g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred);
+}
+
+//==============================================================================
+void AdsrView::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (Col::inset);
+    g.fillRoundedRectangle (r, 8.0f);
+    auto a = r.reduced (10.0f, 10.0f);
+
+    const float A = state.getRawParameterValue (ID::ampA)->load();
+    const float D = state.getRawParameterValue (ID::ampD)->load();
+    const float S = state.getRawParameterValue (ID::ampS)->load();
+    const float R = state.getRawParameterValue (ID::ampR)->load();
+    // time axis compressed with sqrt so short and long settings both read well
+    auto tw = [] (float ms) { return std::sqrt (juce::jmax (0.0f, ms)); };
+    const float hold = tw (400.0f);
+    const float total = tw (A) + tw (D) + hold + tw (R);
+    const float k = a.getWidth() / juce::jmax (1.0f, total);
+
+    juce::Path p;
+    float x = a.getX();
+    p.startNewSubPath (x, a.getBottom());
+    x += tw (A) * k; p.lineTo (x, a.getY());
+    x += tw (D) * k; p.lineTo (x, a.getBottom() - S * a.getHeight());
+    x += hold * k;   p.lineTo (x, a.getBottom() - S * a.getHeight());
+    x += tw (R) * k; p.lineTo (x, a.getBottom());
+
+    juce::Path fill (p);
+    fill.lineTo (a.getX(), a.getBottom());
+    fill.closeSubPath();
+    g.setColour (Col::accent.withAlpha (0.12f));
+    g.fillPath (fill);
+    g.setColour (Col::accent.withAlpha (0.3f));
+    g.strokePath (p, juce::PathStrokeType (4.0f));
+    g.setColour (Col::accent);
+    g.strokePath (p, juce::PathStrokeType (1.6f));
+
+    g.setFont (Fonts::mono (9.5f));
+    g.setColour (Col::muted);
+}
+
+//==============================================================================
+FillButton::FillButton (RiddimProcessor& p, int w, const juce::String& n, const juce::String& s)
+    : proc (p), what (w), name (n), sub (s)
+{
+    setTitle (n);
+    setTooltip (w < kNumFills ? "Hold to play the fill. Drag the WAV tab into your DAW." : "Drag the WAV tab into your DAW.");
+}
+
+juce::Rectangle<int> FillButton::tabArea() const
+{
+    return what < kNumFills ? getLocalBounds().removeFromRight (26) : getLocalBounds();
+}
+
+void FillButton::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const bool live = pressingFill;
+    g.setColour (live ? Col::accentBg : Col::button);
+    g.fillRoundedRectangle (r, 8.0f);
+    g.setColour (live ? Col::accent : (isMouseOver() ? Col::accent.withAlpha (0.5f) : Col::track));
+    g.drawRoundedRectangle (r, 8.0f, 1.0f);
+
+    auto tab = tabArea();
+    auto text = getLocalBounds().withTrimmedRight (what < kNumFills ? tab.getWidth() : 0).reduced (8, 0);
+    if (what < kNumFills)
+    {
+        g.setColour (Col::text);
+        g.setFont (Fonts::ui (12.0f, true));
+        g.drawFittedText (name, text.removeFromTop (getHeight() / 2 + 2), juce::Justification::bottomLeft, 1, 0.8f);
+        g.setColour (Col::muted);
+        g.setFont (Fonts::mono (10.0f));
+        g.drawText (sub, text, juce::Justification::topLeft);
+
+        g.setColour (Col::track);
+        g.drawVerticalLine (tab.getX(), r.getY() + 6, r.getBottom() - 6);
+    }
+
+    // download / drag glyph
+    const bool hotTab = isMouseOver() && getMouseXYRelative().x >= tab.getX();
+    auto t = tab.toFloat();
+    const float cx = what < kNumFills ? t.getCentreX() : t.getX() + 22.0f, cy = t.getCentreY() - 4.0f;
+    g.setColour (busy ? Col::text : (hotTab ? Col::accent : Col::muted));
+    juce::Path arrow;
+    arrow.startNewSubPath (cx, cy - 6); arrow.lineTo (cx, cy + 3);
+    arrow.startNewSubPath (cx - 4, cy - 1); arrow.lineTo (cx, cy + 3); arrow.lineTo (cx + 4, cy - 1);
+    g.strokePath (arrow, juce::PathStrokeType (1.5f));
+    g.setFont (Fonts::mono (8.5f, true));
+    if (what < kNumFills)
+        g.drawText (busy ? "..." : "WAV", tab.withTrimmedTop (tab.getHeight() / 2 + 2), juce::Justification::centredTop);
+    else
+        g.drawText (busy ? "RENDERING..." : name, getLocalBounds().withTrimmedLeft (36), juce::Justification::centredLeft);
+}
+
+void FillButton::mouseDown (const juce::MouseEvent& e)
+{
+    inTab = tabArea().contains (e.getPosition());
+    dragged = false;
+    if (! inTab && what < kNumFills)
+    {
+        pressingFill = true;
+        proc.setGuiFill (what, true);
+        repaint();
+    }
+}
+
+void FillButton::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! inTab || dragged || e.getDistanceFromDragStart() < 5) return;
+    dragged = true;
+    busy = true; repaint();
+    auto f = proc.renderToWav (what);
+    busy = false; repaint();
+    if (f.existsAsFile())
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
+}
+
+void FillButton::mouseUp (const juce::MouseEvent& e)
+{
+    if (pressingFill)
+    {
+        pressingFill = false;
+        proc.setGuiFill (what, false);
+        repaint();
+        return;
+    }
+    if (inTab && ! dragged && e.mouseWasClicked())
+    {
+        busy = true; repaint();
+        auto f = proc.renderToWav (what);
+        busy = false; repaint();
+        if (f.existsAsFile()) f.revealToUser();
+    }
 }

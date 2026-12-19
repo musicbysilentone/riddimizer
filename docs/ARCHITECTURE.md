@@ -13,6 +13,7 @@ MIDI ──► Engine (mono voice) ──main──► FxChain ──L/R──�
 | `src/SampleData.*` | Sample loading and analysis (DNA), wavetable building, built-in sample. |
 | `src/Engine.*` | The mono voice: GRAIN / RESYNTH / FM SOURCE oscillators, sub, rhythm sequencer, fills. |
 | `src/Fx.*` | Effect chain: SVF/comb filter, oversampled drive, flanger, chorus, 3-band OTT, tame EQ, soft clip. |
+| `src/Updater.*` | Daily GitHub Releases check, installer download + launch. |
 | `src/Riddimize.*` | DNA-guided, seeded patch generator with per-block locks. |
 | `src/PluginProcessor.*` | Glue: parameter snapshot + macros, MIDI splitting, sample hand-off, state, history, A/B. |
 | `src/PluginEditor.*`, `src/gui/*` | Black/green UI on a fixed 1280×940 canvas, scaled to the window. |
@@ -55,9 +56,22 @@ Per sample:
 - **OTT**: Linkwitz-Riley split at 88.3 Hz and 2.5 kHz (low band all-passed at 2.5 kHz to stay phase-aligned). Per band (stereo-linked, dB-domain envelope): downward ~40:1 above the threshold, upward 4:1 below `threshold − window` (windows 7 / 11.6 / 5.3 dB from the Ableton preset), attack 47.8/22.4/13.5 ms and release 282/282/133 ms scaled by TIME. DEPTH mixes against the unprocessed band sum.
 - **Tame EQ** (peaking, Q 1.4) and **soft clip** `c·tanh(x/c)`.
 
+## Envelopes, region, tuning (1.1)
+
+- **Note ADSR** (linear segments) multiplies both the sample voice and the sub; **step fades** replace the fixed 1.5 / 6 ms gate ramps.
+- **Region** `[start, end]`: SCAN and its modulation move inside it; **PLAY** advances the read position at `speed / regionSeconds` per second while the note sounds and wraps at the end. Reverse mirrors the position inside the region.
+- **Tune mode**: PITCH multiplies the sample voice frequency by `2^(semis/12)`. FM keeps the note frequency and adds a sine modulator at `note × 2^(semis/12)` (phase modulation, index 0.35 cycles; for GRAIN it modulates the read rate). SWITCH uses FM on odd steps.
+- Grain jitter is re-seeded on every note, so a note always sounds identical.
+
 ## Output
 
-Main path → LR4 high-pass at X-OVER → + sub → auto level (300 ms RMS, ducks in 30 ms, rises in 500 ms, ±12/−18 dB) → output gain → soft limiter (transparent below −2 dBFS).
+Main path → LR4 high-pass at X-OVER → mute/solo → + sub → **master distortion** (4× oversampled soft/hard, or bit/rate crush, 1-pole tone, mix) → **level match** → output gain → soft limiter (transparent below −2 dBFS).
+
+**Level match** no longer rides the gain continuously (that made notes fade and sound different every time). After a patch change it measures 1.5 s of held-note output, sets `−16 dBFS − RMS` (−18…+12 dB) and keeps that fixed; the value is saved with the project.
+
+## Offline renders (fills → WAV)
+
+`renderToWav()` runs a private Engine + FxChain + master distortion on the message thread with the current parameters, the last played note and the host tempo: gunshot 1 beat, stop 2 beats (stops halfway), reverse / bend 1 bar, loop = one pattern length. The 24-bit WAV goes to `~/Music/RIDDIMIZER/Renders` and is handed to the OS drag & drop.
 
 ## Macros
 

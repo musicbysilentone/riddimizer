@@ -49,7 +49,16 @@ downloads the newest successful build and runs the installer.
 2. Drag any audio file onto the waveform (or click it to browse).
 3. Hit **RIDDIMIZE** until something bites. Use `<` `>` to go back through results, **LOCK** a block to keep it.
 4. Shape it with the five macros: **GRIT**, **WUB**, **METAL**, **SQUASH**, **FLOW**.
-5. Notes 24–27 trigger fills: gunshot, stop, reverse, bend.
+5. Notes 24–27 trigger fills: gunshot, stop, reverse, bend. Drag a fill's **WAV** tab (or the pattern loop) straight into your DAW.
+
+What's new in 1.1: note ADSR + step fades, sample region / play speed / tuning with **TUNE MODE** (pitch, FM or switching per step),
+browsing samples in a folder, mute/solo for the sample and the sub, master distortion, fills rendered to WAV,
+**LEVEL MATCH** (learns a patch's loudness, then keeps it fixed) and built-in update checks.
+
+### Updates
+
+The plugin checks GitHub Releases once a day. When a newer version exists, an **UPDATE x.y.z**
+button appears in the header; it downloads the installer for your system and opens it. Restart your DAW afterwards.
 
 Full manual (Czech): [docs/USER_GUIDE.cs.md](docs/USER_GUIDE.cs.md) · How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
@@ -74,8 +83,10 @@ Installers locally: `installer/macos/build_pkg.sh <vst3> <version> <outdir>` (ma
 
 ## Releases
 
-Every push builds and tests on GitHub Actions. Pushing a version tag such as `1.0` or `v1.0.0`
-also creates a GitHub Release with both installers attached:
+Every push builds and tests on GitHub Actions. To publish a release (this is also what the
+in-plugin updater looks for): **Actions → Build → Run workflow → tick "Publish a GitHub release"**.
+It builds everything, tags `v<version from CMakeLists.txt>` and attaches both installers.
+Pushing a version tag such as `1.0` or `v1.0.0` does the same:
 
 ```bash
 git tag 1.0 && git push origin 1.0

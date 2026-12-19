@@ -17,7 +17,7 @@ static void setParam (RiddimProcessor& p, const char* id, float v)
     prm->setValueNotifyingHost (prm->convertTo0to1 (v));
 }
 
-struct Stats { float peak = 0, rms = 0; bool finite = true; int hot = 0; };
+struct Stats { float peak = 0, rms = 0; bool finite = true; int hot = 0; std::vector<float> barRmsDb; float lateRms = 0; };
 
 static Stats render (RiddimProcessor& p, double seconds, const juce::File& out, int noteNum = 38, int fillNote = -1)
 {
@@ -50,6 +50,19 @@ static Stats render (RiddimProcessor& p, double seconds, const juce::File& out, 
             }
     }
     st.rms = (float) std::sqrt (sum / (2.0 * total));
+    {
+        double e = 0; const int from = (int) (0.6 * sr), to = std::max (from + 1, total - (int) (0.1 * sr));
+        for (int c = 0; c < 2; ++c) for (int i = from; i < to; ++i) e += (double) all.getSample (c, i) * all.getSample (c, i);
+        st.lateRms = (float) std::sqrt (e / (2.0 * (to - from)));
+    }
+    // RMS per bar (4 beats at 140 bpm) to check the level stays steady while a note is held
+    const int bar = (int) (4.0 * 60.0 / 140.0 * sr);
+    for (int b0 = 0; b0 + bar <= total; b0 += bar)
+    {
+        double e = 0;
+        for (int c = 0; c < 2; ++c) for (int i = b0; i < b0 + bar; ++i) e += (double) all.getSample (c, i) * all.getSample (c, i);
+        st.barRmsDb.push_back ((float) (10.0 * std::log10 (e / (2.0 * bar) + 1.0e-12)));
+    }
 
     out.deleteFile();
     juce::WavAudioFormat wav;
@@ -106,6 +119,100 @@ int main (int argc, char** argv)
         check (st.finite && st.peak <= 1.0f, "fill " + juce::String (f) + " renders");
     }
 
+    // repeatability + steady level (bugs: random loudness, fading while held)
+    {
+        setParam (p, ID::mode, 1.0f);
+        p.relearnLevel();
+        render (p, 3.0, outDir.getChildFile ("learn.wav"));                 // learning pass
+        auto a = render (p, 7.0, outDir.getChildFile ("repeat_a.wav"));
+        auto b = render (p, 7.0, outDir.getChildFile ("repeat_b.wav"));
+        const float diff = std::abs (20.0f * std::log10 (a.rms / b.rms));
+        std::cout << "  repeat rms a " << a.rms << " b " << b.rms << " diff " << diff << " dB" << std::endl;
+        check (diff < 0.1f, "same note twice sounds the same (< 0.1 dB)");
+        float lo = 1e9f, hi = -1e9f;
+        for (size_t i = 0; i + 1 < a.barRmsDb.size(); ++i) { lo = std::min (lo, a.barRmsDb[i]); hi = std::max (hi, a.barRmsDb[i]); }
+        std::cout << "  bar rms spread " << (hi - lo) << " dB over " << a.barRmsDb.size() << " bars" << std::endl;
+        check (hi - lo < 1.0f, "level does not drift while a note is held (< 1 dB between bars)");
+    }
+
+    // ADSR: long release keeps sounding after note-off, short decay to 0 sustain goes quiet
+    {
+        setParam (p, ID::ampR, 1500.0f);
+        auto st = render (p, 1.0, outDir.getChildFile ("adsr_release.wav"));
+        check (st.finite && st.peak > 0.05f, "ADSR with long release renders");
+        setParam (p, ID::ampR, 30.0f);
+        setParam (p, ID::ampS, 0.0f); setParam (p, ID::ampD, 200.0f);
+        auto d = render (p, 2.0, outDir.getChildFile ("adsr_decay.wav"));
+        std::cout << "  decay test: late rms " << d.lateRms << " (sub at sustain 0 is silent too)" << std::endl;
+        check (d.lateRms < 0.01f, "decay to zero sustain fades out");
+        setParam (p, ID::ampS, 1.0f); setParam (p, ID::ampD, 400.0f);
+    }
+
+    // mute / solo + master distortion + sample tuning + region/play
+    {
+        setParam (p, ID::mainMute, 1.0f);
+        auto m = render (p, 1.0, outDir.getChildFile ("muted_main.wav"));
+        setParam (p, ID::mainMute, 0.0f);
+        setParam (p, ID::subSolo, 1.0f);
+        auto so = render (p, 1.0, outDir.getChildFile ("solo_sub.wav"));
+        setParam (p, ID::subSolo, 0.0f);
+        check (m.finite && so.finite, "mute / solo render");
+        setParam (p, ID::mdOn, 1.0f);
+        for (int t = 0; t < 3; ++t)
+        {
+            setParam (p, ID::mdType, (float) t);
+            auto st = render (p, 1.0, outDir.getChildFile ("masterdist" + juce::String (t) + ".wav"));
+            check (st.finite && st.peak < 1.0f && st.peak > 0.01f, "master distortion " + mdNames()[t]);
+        }
+        setParam (p, ID::mdOn, 0.0f);
+        setParam (p, ID::smpOct, -1.0f); setParam (p, ID::smpSemi, 5.0f);
+        setParam (p, ID::regStart, 0.2f); setParam (p, ID::regEnd, 0.6f); setParam (p, ID::playSpeed, 1.0f);
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            setParam (p, ID::mode, (float) mode);
+            auto st = render (p, 1.5, outDir.getChildFile ("tuned_region_mode" + juce::String (mode) + ".wav"));
+            check (st.finite && st.peak > 0.01f, "tuned + region + play speed, mode " + juce::String (mode));
+        }
+        for (int tm = 1; tm <= 2; ++tm)
+        {
+            setParam (p, ID::tuneMode, (float) tm);
+            for (int mode = 0; mode < 3; ++mode)
+            {
+                setParam (p, ID::mode, (float) mode);
+                auto st = render (p, 1.5, outDir.getChildFile ("tunemode" + juce::String (tm) + "_mode" + juce::String (mode) + ".wav"));
+                check (st.finite && st.peak > 0.01f && st.peak < 1.0f, "tune mode " + tuneModeNames()[tm] + ", engine " + juce::String (mode));
+            }
+        }
+        setParam (p, ID::tuneMode, 0.0f);
+        check (Updater::isNewer ("1.2.0", "1.1.0") && Updater::isNewer ("v1.1.1", "1.1.0") && ! Updater::isNewer ("1.1", "1.1.0")
+               && ! Updater::isNewer ("1.0", "1.1.0") && Updater::isNewer ("2", "1.9.9"), "updater version compare");
+        setParam (p, ID::smpOct, 0.0f); setParam (p, ID::smpSemi, 0.0f);
+        setParam (p, ID::regStart, 0.0f); setParam (p, ID::regEnd, 1.0f); setParam (p, ID::playSpeed, 0.0f);
+        setParam (p, ID::mode, 1.0f);
+    }
+
+    // fills + loop rendered to WAV for drag & drop
+    for (int w = 0; w <= 4; ++w)
+    {
+        auto f = p.renderToWav (w);
+        bool ok = f.existsAsFile() && f.getSize() > 1000;
+        if (ok)
+        {
+            juce::AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f));
+            ok = rd != nullptr && rd->lengthInSamples > 1000;
+            if (ok)
+            {
+                juce::AudioBuffer<float> b ((int) rd->numChannels, (int) rd->lengthInSamples);
+                rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                ok = b.getMagnitude (0, b.getNumSamples()) > 0.01f;
+            }
+        }
+        check (ok, "render " + RiddimProcessor::renderName (w) + " -> " + f.getFileName());
+        f.copyFileTo (outDir.getChildFile (f.getFileName()));
+        f.deleteFile();
+    }
+
     // load a sample from disk (re-use one of the renders as source material)
     {
         const auto src = outDir.getChildFile ("mode1.wav");
@@ -114,6 +221,13 @@ int main (int argc, char** argv)
         st = render (p, 2.0, outDir.getChildFile ("loaded.wav"));
         check (st.finite && st.peak > 0.01f, "renders with loaded sample");
         std::cout << "  loaded '" << p.getSample()->name << "' root " << p.getSample()->rootHz << std::endl;
+
+        // folder browsing: a folder with three files
+        auto folder = outDir.getChildFile ("browse");
+        folder.deleteRecursively(); folder.createDirectory();
+        for (auto n : { "a.wav", "b.wav", "c.wav" }) src.copyFileTo (folder.getChildFile (n));
+        p.loadSampleSync (folder.getChildFile ("b.wav"));
+        check (p.getFolderPosition() == "2/3", "folder position 2/3 (got " + p.getFolderPosition() + ")");
     }
 
     // state round trip
@@ -131,7 +245,7 @@ int main (int argc, char** argv)
     if (juce::SystemStats::getEnvironmentVariable ("DISPLAY", {}).isNotEmpty())
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
-        ed->setSize (1280, 940);
+        ed->setSize (1280, 1100);
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         juce::PNGImageFormat png;
         auto f = outDir.getChildFile ("editor.png");

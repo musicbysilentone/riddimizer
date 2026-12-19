@@ -23,13 +23,32 @@ takže každý úder je stejně tvrdý.
 | `<` `>` | Předchozí / další výsledek RIDDIMIZE (posledních 64). |
 | Jméno patche | Název samplu · číslo seedu. |
 | **A / B** | Dvě paměti pro porovnání. Přepnutím se aktuální stav uloží do původního slotu. |
-| **AUTO LVL** | Automatické srovnání hlasitosti (cíl cca −16 dB RMS). Každý patch pak zní stejně nahlas, takže porovnáváš zvuk, ne hlasitost. |
+| **LEVEL MATCH** | Při prvních tónech nového patche (RIDDIMIZE, nový sample, A/B, historie) se plugin naučí jeho hlasitost (cíl cca −16 dB RMS) a pak ji **drží pevně**. Vedle je vidět naučená korekce v dB, během učení svítí *LEARNING*. Hlasitost se tak během hraní nemění a stejná nota zní pokaždé stejně. |
 | **OUT** | Výstupní hlasitost. Na konci je měkký limiter, takže výstup nepřekročí 0 dBFS. |
+
+## Co je nového ve verzi 1.1
+
+- **ADSR a fade kroků** (blok 04), **Sample play** s laděním a regionem (blok 05), **TUNE MODE**
+- šipky **< >** u názvu samplu: další / předchozí zvuk ve stejné složce
+- **M / S** (mute / solo) pro sample a pro sub
+- **MASTER DIST** na celý zvuk včetně subu
+- filly a pattern se dají **přetáhnout jako WAV** do DAW
+- **LEVEL MATCH** místo plovoucí automatické hlasitosti: stejná nota teď zní pokaždé stejně
+- plugin sám hlídá **aktualizace**
+
+## Aktualizace
+
+Jednou denně se plugin podívá na GitHub. Když je venku novější verze, objeví se v hlavičce tlačítko
+**UPDATE x.y.z**. Klikni na něj, plugin stáhne instalátor pro tvůj systém a otevře ho.
+Po instalaci restartuj DAW.
 
 ## 01 · Source sample
 
+- **M / S**: ztlumí sample, nebo ho nechá hrát samotný (solo).
+- **< název >**: předchozí / další zvukový soubor ve stejné složce. Pod názvem je pozice ve složce (např. 2/12).
 - **Waveform**: přetáhni sem audio (WAV, AIFF, FLAC, OGG, MP3; mono i stereo, max 30 s) nebo klikni a vyber soubor.
   Zelená čára je pozice skenu, zvýrazněné okno je velikost grainu a tenká bílá čára je živá pozice včetně modulace.
+  Tyrkysové **značky START a END** na okrajích můžeš táhnout myší: určují region, ze kterého plugin hraje (mimo region je waveform ztmavený).
 - **DNA** (počítá se automaticky):
   - **ROOT**: základní tón samplu (detekce YIN). Podle něj se sample ladí na hrané noty. Nemá-li sample výšku, ukáže se *Noise* a hraje se relativně k C3.
   - **NOISE**: kolik je v samplu šumu (0 % čistý tón, 100 % šum).
@@ -74,7 +93,27 @@ Náhled nahoře ukazuje aktuální periodu ve všech kopiích.
 | **X-OVER** | Dělicí frekvence mezi subem a hlavním basem. |
 | **Sub follows bass envelope** | Zapnuto: sub se seká v rytmu s basem. Vypnuto: sub drží celou dobu noty. |
 
-## 04 · Rhythm
+## 04 · Amp envelope
+
+| Knob | Význam |
+|---|---|
+| **ATTACK / DECAY / SUSTAIN / RELEASE** | Obálka celé noty (bas i sub). Např. SUSTAIN 0 a DECAY 300 ms = bas během noty vyzní. |
+| **FADE IN / FADE OUT** | Náběh a dozvuk každého kroku rytmu. Krátké hodnoty dají tvrdé sekání, delší měkčí wuby. |
+
+Křivka vlevo ukazuje tvar obálky.
+
+## 05 · Sample play
+
+Platí jen pro zvuk ze samplu. Sub dál hraje podle zahrané noty.
+
+| Prvek | Význam |
+|---|---|
+| **TUNE MODE** | **PITCH**: OCTAVE / SEMI / FINE přeladí sample. **FM**: sample zůstane ve své výšce a ladění místo toho určí poměr sinusového modulátoru, který ho frekvenčně moduluje (kovovější, „mluvící“ zvuk). **SWITCH**: střídá PITCH a FM v rytmu kroků (liché kroky FM). |
+| **OCTAVE / SEMI / FINE** | ±3 oktávy, ±12 půltónů, ±100 centů. |
+| **START / END** | Region v samplu (to samé jako značky ve waveformu). SCAN se pohybuje uvnitř regionu. |
+| **PLAY** | Rychlost, kterou se pozice čtení posouvá regionem, dokud držíš notu. *Hold* = stojí na místě (klasický riddim). 1.00x = sample „hraje“ původní rychlostí, záporné hodnoty = pozpátku. Na konci regionu se vrací na začátek. |
+
+## 06 · Rhythm
 
 Step sekvencer synchronizovaný na tempo hostitele, který bas seká a zároveň moduluje zvolený parametr.
 
@@ -91,7 +130,7 @@ Step sekvencer synchronizovaný na tempo hostitele, který bas seká a zároveň
 - **+CUTOFF**, **+FM**: vedlejší modulace, které se hýbou spolu s hlavní (podbarví ji).
 - **RETRIG**: zapnuto = pattern startuje s každou notou. Vypnuto = běží podle pozice v projektu.
 
-## 05 · Fills
+## 07 · Fills
 
 Drž tlačítko, nebo hraj MIDI noty **24–27** (v Abletonu C0–D#0):
 
@@ -104,7 +143,13 @@ Drž tlačítko, nebo hraj MIDI noty **24–27** (v Abletonu C0–D#0):
 
 Fill noty nemění výšku basu, takže je můžeš hrát nad držícím tónem.
 
-## 06 · FX chain
+**WAV k přetažení:** každý fill má vpravo záložku **WAV**. Chyť ji a táhni do DAW: plugin fill vyrenderuje
+(s aktuálním patchem, poslední zahranou notou a tempem projektu) a pustí ho jako audio soubor.
+Kliknutí na záložku soubor jen vytvoří a ukáže ve Finderu / Průzkumníku.
+**DRAG PATTERN LOOP AS WAV** udělá totéž s celým rytmickým patternem (jedna smyčka).
+Soubory se ukládají do `Hudba/RIDDIMIZER/Renders` (macOS `~/Music/RIDDIMIZER/Renders`) a nikdy se nepřepisují.
+
+## 08 · FX chain
 
 Pořadí: **Filter → Drive (4× oversampling) → Post HP → Flanger → Chorus → OTT → Tame EQ → Soft clip**.
 Každý modul má vypínač (zelená tečka).
@@ -117,6 +162,7 @@ Každý modul má vypínač (zelená tečka).
 | **CHORUS** | 3 hlasy, DEPTH, MIX. |
 | **OTT** | 3 pásma (88 Hz / 2,5 kHz), současně upward i downward komprese podle Ableton OTT presetu. DEPTH, TIME. |
 | **CLIP + TAME** | CEIL = strop soft clipu, TAME / CUT = zářez proti ostrým výškám (typicky 2–3 kHz). |
+| **MASTER DIST** | Zkreslení na **celý zvuk včetně subu**, až za vším ostatním. SOFT (sytý tanh), HARD (tvrdý clip), CRUSH (bitcrusher + snížení vzorkovací frekvence). DRIVE, TONE (low-pass, *OPEN* = vypnutý), MIX. Ve výchozím stavu vypnuté. |
 
 ## Makra
 

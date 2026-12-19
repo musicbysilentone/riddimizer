@@ -4,6 +4,7 @@
 #include "Engine.h"
 #include "Fx.h"
 #include "Riddimize.h"
+#include "Updater.h"
 
 class RiddimProcessor : public juce::AudioProcessor,
                         public juce::ChangeBroadcaster,
@@ -36,11 +37,18 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    Updater updater;
 
     // ---- sample
     void loadSampleAsync (const juce::File& f);
     bool loadSampleSync (const juce::File& f);         // used by tests
     std::shared_ptr<const SampleData> getSample() const { return uiSample; }
+    void browseSample (int delta);                     // next / previous file in the same folder
+    juce::String getFolderPosition() const;            // e.g. "3/12"
+
+    // ---- offline render for drag & drop (0..3 = fills, 4 = one pattern loop)
+    juce::File renderToWav (int what);
+    static juce::String renderName (int what);
     juce::String getLastError() const { return lastError; }
     bool isAnalysing() const { return analysing; }
 
@@ -58,11 +66,15 @@ public:
     int   getCurrentStep() const { return engine.currentStep(); }
     float getCurrentScan() const { return engine.currentScan(); }
     float getPeak (int ch) const { return peak[(size_t) ch].load(); }
+    float getLevelMatchDb() const { return learnedDb.load(); }
+    bool  isLearningLevel() const { return learning.load(); }
+    void  relearnLevel() { relearn.store (true); }
 
 private:
     Engine engine;
     FxChain fx;
     juce::dsp::LinkwitzRileyFilter<float> mainHp;
+    MasterDist mdist;
     float mainHpFreq = -1.0f;
 
     static constexpr int kChunk = 256;
@@ -81,8 +93,12 @@ private:
     std::atomic<int> guiFills { 0 };
     int appliedGuiFills = 0;
 
-    // auto level + meters
-    float rmsState = 0.0f, autoGainDb = 0.0f;
+    // level match: learn the loudness of a new patch while notes play, then freeze it
+    std::atomic<bool> relearn { true }, learning { false };
+    std::atomic<float> learnedDb { 0.0f };
+    double learnEnergy = 0.0; int learnCount = 0;
+    float appliedLevelDb = 0.0f;
+    std::atomic<double> lastBpm { 140.0 };
     std::array<std::atomic<float>, 2> peak { 0.0f, 0.0f };
 
     // patch identity
@@ -92,7 +108,13 @@ private:
     std::array<juce::ValueTree, 2> abSlots;
     int abSlot = 0;
 
-    void readParams (EngineParams&, FxParams&, float& xover, float& outDb, bool& autoLvl) const;
+    struct OutParams
+    {
+        float xover = 120.0f, outDb = 0.0f;
+        bool autoLvl = true, mainOn = true, subOn = true;
+        bool mdOn = false; int mdType = 0; float mdDrive = 12.0f, mdTone = 20000.0f, mdMix = 1.0f;
+    };
+    void readParams (EngineParams&, FxParams&, OutParams&) const;
     float pf (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
     float pf (const juce::String& id) const { return apvts.getRawParameterValue (id)->load(); }
 

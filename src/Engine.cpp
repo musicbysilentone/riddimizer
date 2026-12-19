@@ -15,7 +15,8 @@ void Engine::reset()
 {
     held.clear();
     gateHeld = false;
-    amp = subAmp = 0.0f;
+    stage = Stage::Idle;
+    noteEnv = stepEnv = 0.0f;
     stopGain = 1.0f;
     fillDown.fill (false);
     gunT = 10.0; bendT = 0.0; fillBend = 0.0f;
@@ -25,9 +26,12 @@ void Engine::reset()
 void Engine::restartNote()
 {
     beatsSinceNote = 0.0;
+    scanTravel = 0.0;
     phase.fill (0.0);
     modPhase = 0.0;
+    tunePhase = 0.0;
     subPhase = 0.0;
+    rng.setSeed (1234); // same grain jitter on every note -> repeatable sound
     for (auto& stream : grains)
     {
         stream[0].active = false;
@@ -41,8 +45,10 @@ void Engine::noteOn (int n, float)
     held.erase (std::remove (held.begin(), held.end(), n), held.end());
     held.push_back (n);
     note = n;
+    lastNoteNum.store (n);
     noteHz = juce::MidiMessage::getMidiNoteInHertz (n);
     gateHeld = true;
+    stage = Stage::Attack;
     restartNote();
 }
 
@@ -50,7 +56,11 @@ void Engine::noteOff (int n)
 {
     if (n >= kFillBaseNote && n < kFillBaseNote + kNumFills) { setFill (n - kFillBaseNote, false); return; }
     held.erase (std::remove (held.begin(), held.end(), n), held.end());
-    if (held.empty()) gateHeld = false;
+    if (held.empty())
+    {
+        gateHeld = false;
+        stage = Stage::Release;
+    }
     else
     {
         note = held.back();
@@ -64,6 +74,7 @@ void Engine::allNotesOff()
 {
     held.clear();
     gateHeld = false;
+    stage = Stage::Release;
     fillDown.fill (false);
 }
 
@@ -79,14 +90,15 @@ static inline float stepShape (int shape, float frac) noexcept
 {
     switch (shape)
     {
-        case 0: return 1.0f - frac;                        // saw down
-        case 1: return 1.0f;                               // square
+        case 0: return 1.0f - frac;                          // saw down
+        case 1: return 1.0f;                                 // square
         case 2: return 1.0f - std::abs (2.0f * frac - 1.0f); // triangle
-        default: return frac;                              // ramp up
+        default: return frac;                                // ramp up
     }
 }
 
-float Engine::renderGrain (const EngineParams& p, double freq, float scan, float fmAmt, int copies, int dir)
+// pos = normalised read position in the sample (already mapped into the region)
+float Engine::renderGrain (const EngineParams& p, double freq, double pos, float fmAmt, int copies, int dir)
 {
     if (sample == nullptr || sample->audio.size() < 4) return 0.0f;
     const auto& a = sample->audio;
@@ -110,14 +122,14 @@ float Engine::renderGrain (const EngineParams& p, double freq, float scan, float
                 g.len = G;
                 const double spreadOff = (double) k * p.spread / 90.0 * 0.05 * Ls;
                 const double jitter = (rng.nextDouble() - 0.5) * 0.004 * Ls;
-                g.pos = scan * (Ls - 1.0) + spreadOff + jitter;
+                g.pos = pos * (Ls - 1.0) + spreadOff + jitter;
                 if (dir < 0) g.pos += G * rk;
             }
-            double pos = std::fmod (g.pos, Ls);
-            if (pos < 0) pos += Ls;
-            const auto i0 = (size_t) pos;
+            double rp = std::fmod (g.pos, Ls);
+            if (rp < 0) rp += Ls;
+            const auto i0 = (size_t) rp;
             const auto i1 = (i0 + 1) % a.size();
-            const float fr = (float) (pos - (double) i0);
+            const float fr = (float) (rp - (double) i0);
             const float v = a[i0] + fr * (a[i1] - a[i0]);
             const float w = 0.5f - 0.5f * std::cos (2.0f * dsp::kPi * (float) g.age / (float) g.len);
             sum += v * w;
@@ -139,19 +151,33 @@ void Engine::render (const EngineParams& p, const HostTime& host, int hostOffset
     const float depthEff = juce::jlimit (0.0f, 1.5f, p.depth * (0.5f + p.wub));
     const int copies = juce::jlimit (1, kMaxCopies, p.copies);
     const float subGain = p.subLevelDb <= -59.9f ? 0.0f : dsp::dbToGain (p.subLevelDb);
-    const float attackInc = 1.0f / (0.0015f * (float) sr), releaseInc = 1.0f / (0.006f * (float) sr);
+    const float msToSamples = 0.001f * (float) sr;
+    const float stepUp = 1.0f / juce::jmax (1.0f, p.fadeIn * msToSamples);
+    const float stepDown = 1.0f / juce::jmax (1.0f, p.fadeOut * msToSamples);
+    const float atkInc = 1.0f / juce::jmax (1.0f, p.ampA * msToSamples);
+    const float decInc = (1.0f - p.ampS) / juce::jmax (1.0f, p.ampD * msToSamples);
+    const float relInc = 1.0f / juce::jmax (1.0f, p.ampR * msToSamples);
     const Wavetable& sq = squareTable();
     const int dir = fillDown[FillReverse] ? -1 : 1;
 
+    float rs = juce::jlimit (0.0f, 1.0f, std::min (p.regStart, p.regEnd));
+    float re = juce::jlimit (0.0f, 1.0f, std::max (p.regStart, p.regEnd));
+    if (re - rs < 0.002f) re = juce::jmin (1.0f, rs + 0.002f);
+    const float span = re - rs;
+    const double regionSeconds = sample ? juce::jmax (0.01, span * sample->durationSeconds()) : 1.0;
+    const double sampleRatio = std::exp2 (p.sampleSemis / 12.0);
+
     int stepIdx = 0;
-    float lastScan = p.scan;
+    float lastPos = rs + span * p.scan;
 
     for (int i = start; i < start + num; ++i)
     {
+        const bool sounding = gateHeld || noteEnv > 1.0e-4f;
+
         // ---- clock
         const double beat = (p.retrig || ! host.playing) ? beatsSinceNote
                                                          : host.ppq + (double) (hostOffset + i) * beatsPerSample;
-        if (gateHeld) beatsSinceNote += beatsPerSample;
+        if (sounding) beatsSinceNote += beatsPerSample;
 
         const double pair = 2.0 * stepLen;
         const double pairIndex = std::floor (beat / pair);
@@ -185,11 +211,20 @@ void Engine::render (const EngineParams& p, const HostTime& host, int hostOffset
         else fillBend *= 0.999f;
         stopGain += ((fillDown[FillStop] ? 0.0f : 1.0f) - stopGain) * 0.01f;
 
-        // ---- envelopes
-        const bool open = (gateHeld && stepOpen) || gunActive;
-        amp = open ? juce::jmin (1.0f, amp + attackInc) : juce::jmax (0.0f, amp - releaseInc);
-        const bool subOpen = p.subFollow ? open : (gateHeld || gunActive);
-        subAmp = subOpen ? juce::jmin (1.0f, subAmp + attackInc) : juce::jmax (0.0f, subAmp - releaseInc);
+        // ---- note ADSR
+        switch (stage)
+        {
+            case Stage::Attack:  noteEnv += atkInc; if (noteEnv >= 1.0f) { noteEnv = 1.0f; stage = Stage::Decay; } break;
+            case Stage::Decay:   noteEnv -= decInc; if (noteEnv <= p.ampS) { noteEnv = p.ampS; stage = Stage::Sustain; } break;
+            case Stage::Sustain: noteEnv = p.ampS; break;
+            case Stage::Release: noteEnv -= relInc; if (noteEnv <= 0.0f) { noteEnv = 0.0f; stage = Stage::Idle; } break;
+            case Stage::Idle:    noteEnv = 0.0f; break;
+        }
+        const float level = gunActive ? 1.0f : noteEnv;
+
+        // ---- step gate with fade in / fade out
+        const bool open = stepOpen || gunActive;
+        stepEnv = open ? juce::jmin (1.0f, stepEnv + stepUp) : juce::jmax (0.0f, stepEnv - stepDown);
 
         // ---- modulation routing
         float scanT = p.scan, fmT = p.fm, foldT = p.fold, cutOct = 0.0f, volMod = 1.0f;
@@ -199,20 +234,38 @@ void Engine::render (const EngineParams& p, const HostTime& host, int hostOffset
             case 1: cutOct += m * depthEff * 4.0f; break;
             case 2: fmT += m * depthEff; break;
             case 3: foldT += m * depthEff; break;
-            default: volMod = on ? juce::jlimit (0.0f, 1.0f, p.stepVal[(size_t) stepIdx] * stepShape (p.shape, (float) frac) * 0.8f + 0.2f) : 1.0f; break;
+            default: volMod = on ? juce::jlimit (0.0f, 1.0f, m * 0.8f + 0.2f) : 1.0f; break;
         }
         if (p.target != 1) cutOct += m * p.amtCut * 3.0f;
         if (p.target != 2) fmT += m * p.amtFm;
         fmT += gunFm;
 
-        const float scan = scanS.next (juce::jlimit (0.0f, 1.0f, scanT));
+        // ---- position inside the region (+ optional playback through it)
+        if (sounding) scanTravel += p.playSpeed * dt / regionSeconds;
+        double u = scanS.next (scanT) + scanTravel;
+        if (std::abs (p.playSpeed) > 0.005f) u -= std::floor (u);
+        else u = juce::jlimit (0.0, 1.0, u);
+        double pos = rs + span * u;
+        if (dir < 0) pos = rs + re - pos;
+        lastPos = (float) pos;
+
         const float fmAmt = fmS.next (juce::jlimit (0.0f, 1.5f, fmT));
         const float foldAmt = foldS.next (juce::jlimit (0.0f, 1.5f, foldT));
-        lastScan = scan;
         cutoffMul[i] = std::exp2 (cutOct);
 
-        // ---- oscillators
-        const double freq = noteHz * std::exp2 ((bendSemis + fillBend + gunPitch) / 12.0);
+        // ---- oscillators (sample tuning applies to the sample voice only)
+        // TUNE MODE: PITCH transposes the sample, FM keeps its pitch and uses the tuning
+        // as the ratio of a sine modulator, SWITCH alternates the two on every step.
+        const bool tuneFm = p.tuneMode == 1 || (p.tuneMode == 2 && (stepIdx & 1));
+        const double bendRatio = std::exp2 ((bendSemis + fillBend + gunPitch) / 12.0);
+        const double freq = noteHz * (tuneFm ? 1.0 : sampleRatio) * bendRatio;
+        float tuneMod = 0.0f;
+        if (tuneFm)
+        {
+            tunePhase += noteHz * sampleRatio * bendRatio / sr;
+            tunePhase -= std::floor (tunePhase);
+            tuneMod = std::sin (2.0f * dsp::kPi * (float) tunePhase);
+        }
         modPhase += freq * p.ratio / sr;
         modPhase -= std::floor (modPhase);
 
@@ -222,33 +275,32 @@ void Engine::render (const EngineParams& p, const HostTime& host, int hostOffset
             if (p.mode == 1) // RESYNTH x4
             {
                 const auto& tbl = sample->frames;
-                const float scanDir = dir > 0 ? scan : 1.0f - scan;
-                const float frame = scanDir * (float) (tbl.getNumFrames() - 1);
-                const int level = Wavetable::levelFor (freq * (1.0 + p.detune / 1200.0) * (1.0 + fmAmt), sr);
+                const float frame = (float) pos * (float) (tbl.getNumFrames() - 1);
+                const int lvl = Wavetable::levelFor (freq * (1.0 + p.detune / 1200.0) * (1.0 + fmAmt), sr);
                 const float modv = sq.read (0.0f, modPhase, 7);
                 for (int k = 0; k < copies; ++k)
                 {
                     const float det = copies > 1 ? ((float) k / (float) (copies - 1) * 2.0f - 1.0f) * p.detune : 0.0f;
                     phase[(size_t) k] += dir * freq * std::exp2 (det / 1200.0) / sr;
                     const double off = p.spread / 360.0 * k;
-                    y += tbl.read (frame, phase[(size_t) k] + off + fmAmt * 0.3 * modv, level);
+                    y += tbl.read (frame, phase[(size_t) k] + off + fmAmt * 0.3 * modv + 0.35 * tuneMod, lvl);
                 }
                 y /= std::sqrt ((float) copies);
             }
             else if (p.mode == 0) // GRAIN
             {
-                y = renderGrain (p, freq, scan, fmAmt, copies, dir);
+                y = renderGrain (p, freq * (1.0 + 0.35 * tuneMod), pos, fmAmt, copies, dir);
             }
             else // FM SOURCE: the sample modulates a square carrier
             {
-                const float g = renderGrain (p, freq * p.ratio * 0.5, scan, 0.0f, 1, dir);
-                const int level = Wavetable::levelFor (freq * (1.0 + 3.0 * fmAmt), sr);
+                const float g = renderGrain (p, freq * p.ratio * 0.5, pos, 0.0f, 1, dir);
+                const int lvl = Wavetable::levelFor (freq * (1.0 + 3.0 * fmAmt), sr);
                 for (int k = 0; k < copies; ++k)
                 {
                     const float det = copies > 1 ? ((float) k / (float) (copies - 1) * 2.0f - 1.0f) * p.detune : 0.0f;
                     phase[(size_t) k] += freq * std::exp2 (det / 1200.0) / sr;
                     const double off = p.spread / 360.0 * k;
-                    y += sq.read (0.0f, phase[(size_t) k] + off + fmAmt * 1.5 * g, level);
+                    y += sq.read (0.0f, phase[(size_t) k] + off + fmAmt * 1.5 * g + 0.35 * tuneMod, lvl);
                 }
                 y /= std::sqrt ((float) copies) * 1.4f;
             }
@@ -261,17 +313,18 @@ void Engine::render (const EngineParams& p, const HostTime& host, int hostOffset
             y = std::sin (0.5f * dsp::kPi * g * juce::jlimit (-2.0f, 2.0f, y));
         }
 
-        main[i] = y * amp * volMod * stopGain;
+        main[i] = y * stepEnv * level * volMod * stopGain;
 
-        // ---- sub
+        // ---- sub (follows the played note, not the sample tuning)
         const double subFreq = noteHz * std::exp2 ((bendSemis + fillBend) / 12.0 + p.subOct);
         subPhase += subFreq / sr;
         subPhase -= std::floor (subPhase);
         const float sine = std::sin (2.0f * dsp::kPi * (float) subPhase);
         const float tri90 = 1.0f - 4.0f * std::abs ((float) (subPhase + 0.25 - std::floor (subPhase + 0.25)) - 0.5f);
-        sub[i] = (sine + p.subShape * (tri90 - sine)) * subAmp * subGain * stopGain;
+        const float subEnv = p.subFollow ? stepEnv * level : level;
+        sub[i] = (sine + p.subShape * (tri90 - sine)) * subEnv * subGain * stopGain;
     }
 
     uiStep.store (stepIdx);
-    uiScan.store (lastScan);
+    uiScan.store (lastPos);
 }

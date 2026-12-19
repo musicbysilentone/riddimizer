@@ -72,3 +72,19 @@ private:
     std::array<dsp::Biquad, 2> tame;
     float eqF = -1.0f, eqG = 1.0f;
 };
+
+// Distortion on the whole output (main + sub), 4x oversampled.
+class MasterDist
+{
+public:
+    void prepare (double sampleRate, int maxBlock);
+    void reset();
+    // type: 0 soft, 1 hard, 2 crush
+    void process (float* L, float* R, int num, int type, float driveDb, float toneHz, float mix);
+private:
+    double sr = 48000.0;
+    std::unique_ptr<juce::dsp::Oversampling<float>> os;
+    juce::AudioBuffer<float> buf;
+    std::array<float, 2> lp {}, hold {};
+    int holdCount = 0;
+};

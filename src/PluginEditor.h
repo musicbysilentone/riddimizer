@@ -2,7 +2,7 @@
 #include "PluginProcessor.h"
 #include "gui/Widgets.h"
 
-// All widgets live on a fixed 1280x940 design canvas which the editor scales.
+// All widgets live on a fixed design canvas which the editor scales.
 class RiddimContent : public juce::Component, private juce::ChangeListener, private juce::Timer
 {
 public:
@@ -11,33 +11,40 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int W = 1280, H = 940;
+    static constexpr int W = 1280, H = 1100;
 
 private:
     RiddimProcessor& proc;
     APVTS& s;
 
     // header
-    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, aBtn { "A" }, bBtn { "B" };
+    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, aBtn { "A" }, bBtn { "B" }, updateBtn;
+    ChoiceButtons tuneMode;
     Toggle autoLvl;
     MiniBar outBar;
 
     // 01 source / 02 engine / 03 sub
     ChoiceButtons modeTabs;
     WaveView wave;
+    juce::TextButton prevSample { "<" }, nextSample { ">" };
+    SmallToggle mainMute, mainSolo, subMute, subSolo;
     StackView stack;
     juce::OwnedArray<Knob> engineKnobs, subKnobs;
     Toggle subFollow;
 
-    // 04 rhythm / 05 fills
+    // 04 envelope / 05 sample play
+    AdsrView adsr;
+    juce::OwnedArray<Knob> envKnobs, playKnobs;
+
+    // 06 rhythm / 07 fills
     ChoiceButtons rateBtns;
     Choice target, shape;
     StepEditor steps;
     juce::OwnedArray<MiniBar> rhythmBars;
     Toggle retrig;
-    juce::OwnedArray<juce::TextButton> fills;
+    juce::OwnedArray<FillButton> fills;
 
-    // 06 fx
+    // 08 fx
     juce::OwnedArray<FxCard> cards;
 
     // macros
@@ -48,12 +55,13 @@ private:
     juce::TextButton lockEngine { "LOCK" }, lockSub { "LOCK" }, lockRhythm { "LOCK" }, lockFx { "LOCK" };
 
     // panel rectangles (design coordinates)
-    juce::Rectangle<int> header, pSource, pEngine, pSub, pRhythm, pFills, pFx, pMacros;
+    juce::Rectangle<int> header, pSource, pEngine, pSub, pEnv, pPlay, pRhythm, pFills, pFx, pMacros;
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    void timerCallback() override { repaint (header); }
+    void timerCallback() override { repaint (header); repaint (pSource.withHeight (40)); }
     void syncFromProcessor();
-    void panel (juce::Graphics&, juce::Rectangle<int> r, const juce::String& title, const juce::String& right = {}) const;
+    void syncUpdater();
+    void panel (juce::Graphics&, juce::Rectangle<int> r, const juce::String& title, const juce::String& right = {}, int rightInset = 60) const;
 };
 
 class RiddimEditor : public juce::AudioProcessorEditor
@@ -67,4 +75,5 @@ public:
 private:
     RiddimLookAndFeel lnf;
     RiddimContent content;
+    juce::TooltipWindow tooltips { this, 600 };
 };

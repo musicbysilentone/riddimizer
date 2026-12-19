@@ -11,11 +11,16 @@ namespace
 
 RiddimContent::RiddimContent (RiddimProcessor& p)
     : proc (p), s (p.apvts),
-      autoLvl (s, ID::autoLevel, "AUTO LVL"),
+      autoLvl (s, ID::autoLevel, "LEVEL MATCH"),
       outBar (s, ID::outGain, "OUT"),
       modeTabs (s, ID::mode, modeNames()),
-      wave (p), stack (p),
+      wave (p),
+      mainMute (s, ID::mainMute, "M", Col::red), mainSolo (s, ID::mainSolo, "S", juce::Colour (0xffffd23d)),
+      subMute (s, ID::subMute, "M", Col::red), subSolo (s, ID::subSolo, "S", juce::Colour (0xffffd23d)),
+      stack (p),
       subFollow (s, ID::subFollow, "Sub follows bass envelope"),
+      tuneMode (s, ID::tuneMode, tuneModeNames(), true),
+      adsr (s),
       rateBtns (s, ID::rate, rateNames(), true),
       target (s, ID::target, targetNames()),
       shape (s, ID::shape, shapeNames()),
@@ -23,7 +28,9 @@ RiddimContent::RiddimContent (RiddimProcessor& p)
       retrig (s, ID::retrig, "RETRIG")
 {
     for (auto* c : std::initializer_list<juce::Component*> { &prevBtn, &nextBtn, &aBtn, &bBtn, &autoLvl, &outBar,
-                                                             &modeTabs, &wave, &stack, &subFollow, &rateBtns, &target,
+                                                             &modeTabs, &wave, &prevSample, &nextSample,
+                                                             &mainMute, &mainSolo, &subMute, &subSolo,
+                                                             &stack, &subFollow, &adsr, &tuneMode, &updateBtn, &rateBtns, &target,
                                                              &shape, &steps, &retrig, &riddimizeBtn,
                                                              &lockEngine, &lockSub, &lockRhythm, &lockFx })
         addAndMakeVisible (c);
@@ -34,6 +41,21 @@ RiddimContent::RiddimContent (RiddimProcessor& p)
     nextBtn.onClick = [this] { proc.historyStep (1); };
     aBtn.onClick = [this] { proc.selectAB (0); };
     bBtn.onClick = [this] { proc.selectAB (1); };
+    prevSample.setTooltip ("Previous sample in this folder");
+    nextSample.setTooltip ("Next sample in this folder");
+    prevSample.onClick = [this] { proc.browseSample (-1); };
+    nextSample.onClick = [this] { proc.browseSample (1); };
+    mainMute.setTooltip ("Mute the sample voice");  mainSolo.setTooltip ("Solo the sample voice");
+    subMute.setTooltip ("Mute the sub");            subSolo.setTooltip ("Solo the sub");
+    updateBtn.onClick = [this]
+    {
+        auto st = proc.updater.getState();
+        if (st == Updater::State::Available || st == Updater::State::Failed) proc.updater.downloadAndInstall();
+    };
+    proc.updater.addChangeListener (this);
+    syncUpdater();
+    proc.updater.checkIfDue();
+    autoLvl.setTooltip ("Learns the loudness of a new patch while you play, then keeps it fixed");
 
     const std::pair<const char*, const char*> ek[] { { ID::scan, "SCAN" }, { ID::copies, "COPIES" }, { ID::spread, "SPREAD" }, { ID::detune, "DETUNE" },
                                                      { ID::grain, "GRAIN" }, { ID::fm, "FM" }, { ID::ratio, "RATIO" }, { ID::fold, "FOLD" } };
@@ -42,28 +64,32 @@ RiddimContent::RiddimContent (RiddimProcessor& p)
     const std::pair<const char*, const char*> sk[] { { ID::subLevel, "LEVEL" }, { ID::subOct, "OCTAVE" }, { ID::subShape, "SHAPE" }, { ID::xover, "X-OVER" } };
     for (auto& [id, l] : sk) addAndMakeVisible (subKnobs.add (new Knob (s, id, l, Col::sub)));
 
+    const std::pair<const char*, const char*> env[] { { ID::ampA, "ATTACK" }, { ID::ampD, "DECAY" }, { ID::ampS, "SUSTAIN" }, { ID::ampR, "RELEASE" },
+                                                      { ID::fadeIn, "FADE IN" }, { ID::fadeOut, "FADE OUT" } };
+    for (auto& [id, l] : env) addAndMakeVisible (envKnobs.add (new Knob (s, id, l)));
+
+    const std::pair<const char*, const char*> pk[] { { ID::smpOct, "OCTAVE" }, { ID::smpSemi, "SEMI" }, { ID::smpFine, "FINE" },
+                                                     { ID::regStart, "START" }, { ID::regEnd, "END" }, { ID::playSpeed, "PLAY" } };
+    for (auto& [id, l] : pk) addAndMakeVisible (playKnobs.add (new Knob (s, id, l)));
+
     const std::pair<const char*, const char*> rb[] { { ID::length, "STEPS" }, { ID::swing, "SWING" }, { ID::gate, "GATE" },
                                                      { ID::depth, "DEPTH" }, { ID::amtCut, "+CUTOFF" }, { ID::amtFm, "+FM" } };
     for (auto& [id, l] : rb) addAndMakeVisible (rhythmBars.add (new MiniBar (s, id, l)));
 
     const char* fillNames[] { "GUNSHOT", "STOP", "REVERSE", "BEND" };
     for (int f = 0; f < kNumFills; ++f)
-    {
-        auto* b = fills.add (new juce::TextButton (fillNames[f]));
-        b->onStateChange = [this, b, f] { proc.setGuiFill (f, b->isDown()); };
-        b->setTooltip ("Hold, or play MIDI note " + juce::MidiMessage::getMidiNoteName (kFillBaseNote + f, true, true, 3)
-                       + " (" + juce::String (kFillBaseNote + f) + ")");
-        addAndMakeVisible (b);
-    }
+        addAndMakeVisible (fills.add (new FillButton (p, f, fillNames[f], "note " + juce::String (kFillBaseNote + f))));
+    addAndMakeVisible (fills.add (new FillButton (p, 4, "DRAG PATTERN LOOP AS WAV", {})));
 
     cards.add (new FxCard (s, "FILTER", ID::fltOn, ID::fltType, fltNames(), { { ID::fltCut, "CUTOFF" }, { ID::fltRes, "RES" } },
-                           { { ID::fltKey, "KEYTRACK" }, { ID::fltPost, "POST" } }));
+                           { { ID::fltKey, "KEY" }, { ID::fltPost, "POST" } }));
     cards.add (new FxCard (s, "DRIVE", ID::drvOn, ID::drvType, drvNames(), { { ID::drvAmt, "DRIVE" }, { ID::drvHp, "POST HP" } }));
     cards.add (new FxCard (s, "FLANGE", ID::flgOn, {}, {}, { { ID::flgTime, "TIME" }, { ID::flgFb, "FB" }, { ID::flgMix, "MIX" } },
                            { { ID::flgTune, "TUNE TO NOTE" } }));
     cards.add (new FxCard (s, "CHORUS", ID::chOn, {}, {}, { { ID::chDepth, "DEPTH" }, { ID::chMix, "MIX" } }));
     cards.add (new FxCard (s, "OTT", ID::ottOn, {}, {}, { { ID::ottDepth, "DEPTH" }, { ID::ottTime, "TIME" } }));
     cards.add (new FxCard (s, "CLIP + TAME", ID::clipOn, {}, {}, { { ID::clipCeil, "CEIL" }, { ID::eqFreq, "TAME" }, { ID::eqGain, "CUT" } }));
+    cards.add (new FxCard (s, "MASTER DIST", ID::mdOn, ID::mdType, mdNames(), { { ID::mdDrive, "DRIVE" }, { ID::mdTone, "TONE" }, { ID::mdMix, "MIX" } }));
     for (auto* c : cards) addAndMakeVisible (c);
 
     const std::tuple<const char*, const char*, const char*> mk[] { { ID::grit, "GRIT", "drive + FM" }, { ID::wub, "WUB", "mod depth" },
@@ -75,7 +101,7 @@ RiddimContent::RiddimContent (RiddimProcessor& p)
     riddimizeBtn.setTooltip ("New patch from the sample's DNA. Locked blocks stay as they are.");
     riddimizeBtn.onClick = [this] { proc.riddimizeNow(); };
 
-    auto setupLock = [this] (juce::TextButton& b, bool& flag)
+    auto setupLock = [] (juce::TextButton& b, bool& flag)
     {
         b.setClickingTogglesState (true);
         b.setTooltip ("Keep this block when you press RIDDIMIZE");
@@ -91,9 +117,24 @@ RiddimContent::RiddimContent (RiddimProcessor& p)
     startTimerHz (30);
 }
 
-RiddimContent::~RiddimContent() { proc.removeChangeListener (this); }
+RiddimContent::~RiddimContent() { proc.removeChangeListener (this); proc.updater.removeChangeListener (this); }
 
-void RiddimContent::changeListenerCallback (juce::ChangeBroadcaster*) { syncFromProcessor(); repaint(); }
+void RiddimContent::changeListenerCallback (juce::ChangeBroadcaster*) { syncFromProcessor(); syncUpdater(); repaint(); }
+
+void RiddimContent::syncUpdater()
+{
+    using S = Updater::State;
+    const auto st = proc.updater.getState();
+    const bool show = st == S::Available || st == S::Downloading || st == S::Ready || st == S::Failed;
+    updateBtn.setVisible (show);
+    updateBtn.setToggleState (st == S::Available, juce::dontSendNotification);
+    updateBtn.setButtonText (st == S::Available ? "UPDATE " + proc.updater.getLatestVersion()
+                           : st == S::Downloading ? juce::String ("DOWNLOADING...")
+                           : st == S::Ready ? juce::String ("RESTART DAW")
+                           : juce::String ("UPDATE FAILED"));
+    updateBtn.setTooltip (proc.updater.getMessage().isNotEmpty() ? proc.updater.getMessage()
+                                                                 : "Download and install RIDDIMIZER " + proc.updater.getLatestVersion());
+}
 
 void RiddimContent::syncFromProcessor()
 {
@@ -112,33 +153,45 @@ void RiddimContent::resized()
     pSource = { 16, 80, 400, 300 };
     pEngine = { 428, 80, 584, 300 };
     pSub    = { 1024, 80, 240, 300 };
-    pRhythm = { 16, 392, 996, 196 };
-    pFills  = { 1024, 392, 240, 196 };
-    pFx     = { 16, 600, 1248, 200 };
-    pMacros = { 16, 812, 1248, 112 };
+    pEnv    = { 16, 392, 616, 150 };
+    pPlay   = { 644, 392, 620, 150 };
+    pRhythm = { 16, 554, 996, 200 };
+    pFills  = { 1024, 554, 240, 200 };
+    pFx     = { 16, 766, 1248, 200 };
+    pMacros = { 16, 978, 1248, 106 };
 
     // header
     {
         auto r = header.reduced (16, 10);
         r.removeFromLeft (230);
         prevBtn.setBounds (r.removeFromLeft (32));
-        r.removeFromLeft (6 + 320 + 6);
+        r.removeFromLeft (6 + 270 + 6);
         nextBtn.setBounds (r.removeFromLeft (32));
         r.removeFromLeft (16);
         aBtn.setBounds (r.removeFromLeft (36)); r.removeFromLeft (4);
         bBtn.setBounds (r.removeFromLeft (36));
+        r.removeFromLeft (12);
+        updateBtn.setBounds (r.removeFromLeft (126));
         r.removeFromRight (30); // meter
         outBar.setBounds (r.removeFromRight (150)); r.removeFromRight (12);
-        autoLvl.setBounds (r.removeFromRight (90));
+        r.removeFromRight (70); // learned level text
+        autoLvl.setBounds (r.removeFromRight (120));
     }
 
     auto inner = [] (juce::Rectangle<int> p) { return p.reduced (16); };
     auto lockIn = [] (juce::Rectangle<int> p) { return juce::Rectangle<int> (p.getRight() - 16 - 46, p.getY() + 14, 46, 22); };
 
-    // 01 source
+    // 01 source: header row = title | M S | < name >
     {
         auto r = inner (pSource);
-        r.removeFromTop (32);
+        auto top = r.removeFromTop (22);
+        nextSample.setBounds (top.removeFromRight (24));
+        top.removeFromRight (118);
+        prevSample.setBounds (top.removeFromRight (24));
+        top.removeFromRight (10);
+        mainSolo.setBounds (top.removeFromRight (24)); top.removeFromRight (4);
+        mainMute.setBounds (top.removeFromRight (24));
+        r.removeFromTop (10);
         modeTabs.setBounds (r.removeFromTop (30));
         r.removeFromTop (10);
         wave.setBounds (r.removeFromTop (130));
@@ -155,7 +208,10 @@ void RiddimContent::resized()
     }
     // 03 sub
     {
-        lockSub.setBounds (lockIn (pSub));
+        auto l = lockIn (pSub);
+        lockSub.setBounds (l);
+        subSolo.setBounds (l.getX() - 30, l.getY(), 24, 22);
+        subMute.setBounds (l.getX() - 58, l.getY(), 24, 22);
         auto r = inner (pSub);
         r.removeFromTop (32);
         subFollow.setBounds (r.removeFromBottom (22));
@@ -166,7 +222,24 @@ void RiddimContent::resized()
         subKnobs[2]->setBounds (r.removeFromLeft (r.getWidth() / 2).reduced (8, 2));
         subKnobs[3]->setBounds (r.reduced (8, 2));
     }
-    // 04 rhythm
+    // 04 envelope
+    {
+        auto r = inner (pEnv);
+        r.removeFromTop (30);
+        adsr.setBounds (r.removeFromLeft (190));
+        r.removeFromLeft (10);
+        const int w = r.getWidth() / envKnobs.size();
+        for (auto* k : envKnobs) k->setBounds (r.removeFromLeft (w).reduced (2, 0));
+    }
+    // 05 sample play
+    {
+        auto r = inner (pPlay);
+        tuneMode.setBounds (r.removeFromTop (22).removeFromRight (240));
+        r.removeFromTop (8);
+        const int w = r.getWidth() / playKnobs.size();
+        for (auto* k : playKnobs) k->setBounds (r.removeFromLeft (w).reduced (2, 0));
+    }
+    // 06 rhythm
     {
         lockRhythm.setBounds (lockIn (pRhythm));
         auto r = inner (pRhythm);
@@ -185,35 +258,37 @@ void RiddimContent::resized()
         const int w = (bottom.getWidth() - 8 * (rhythmBars.size() - 1)) / rhythmBars.size();
         for (auto* b : rhythmBars) { b->setBounds (bottom.removeFromLeft (w)); bottom.removeFromLeft (8); }
     }
-    // 05 fills
+    // 07 fills
     {
         auto r = inner (pFills);
         r.removeFromTop (32);
+        fills[4]->setBounds (r.removeFromBottom (26));
+        r.removeFromBottom (8);
         const int bw = (r.getWidth() - 8) / 2, bh = (r.getHeight() - 8) / 2;
-        for (int i = 0; i < fills.size(); ++i)
+        for (int i = 0; i < 4; ++i)
             fills[i]->setBounds (r.getX() + (i % 2) * (bw + 8), r.getY() + (i / 2) * (bh + 8), bw, bh);
     }
-    // 06 fx
+    // 08 fx
     {
         lockFx.setBounds (lockIn (pFx));
         auto r = inner (pFx);
         r.removeFromTop (30);
-        const int gap = 10;
+        const int gap = 8;
         const int w = (r.getWidth() - gap * (cards.size() - 1)) / cards.size();
         for (auto* c : cards) { c->setBounds (r.removeFromLeft (w)); r.removeFromLeft (gap); }
     }
     // macros
     {
-        auto r = pMacros.reduced (20, 20);
+        auto r = pMacros.reduced (20, 18);
         r.removeFromLeft (96);
-        riddimizeBtn.setBounds (r.removeFromRight (230).withSizeKeepingCentre (230, 66));
+        riddimizeBtn.setBounds (r.removeFromRight (230).withSizeKeepingCentre (230, 64));
         r.removeFromRight (150);
         const int mw = r.getWidth() / macros.size();
-        for (auto* k : macros) { k->setBounds (r.removeFromLeft (mw).withSizeKeepingCentre (mw - 6, 64)); }
+        for (auto* k : macros) { k->setBounds (r.removeFromLeft (mw).withSizeKeepingCentre (mw - 6, 62)); }
     }
 }
 
-void RiddimContent::panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, const juce::String& right) const
+void RiddimContent::panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, const juce::String& right, int rightInset) const
 {
     auto rf = r.toFloat();
     g.setColour (Col::panel);
@@ -230,7 +305,7 @@ void RiddimContent::panel (juce::Graphics& g, juce::Rectangle<int> r, const juce
     if (right.isNotEmpty())
     {
         g.setFont (Fonts::mono (11.0f));
-        g.drawText (right, t.withTrimmedRight (60), juce::Justification::centredRight);
+        g.drawText (right, t.withTrimmedRight (rightInset), juce::Justification::centredRight);
     }
 }
 
@@ -275,6 +350,14 @@ void RiddimContent::paint (juce::Graphics& g)
         g.setFont (Fonts::ui (14.0f));
         g.drawFittedText (proc.getPatchName(), nameBox.withTrimmedLeft (52).reduced (4, 0), juce::Justification::centredLeft, 1);
 
+        // learned level
+        auto lv = juce::Rectangle<int> (autoLvl.getRight() + 2, header.getY(), 70, header.getHeight());
+        g.setFont (Fonts::mono (10.5f));
+        g.setColour (proc.isLearningLevel() ? Col::sub : Col::muted);
+        const float db = proc.getLevelMatchDb();
+        g.drawText (proc.isLearningLevel() ? juce::String ("LEARNING") : (db >= 0 ? "+" : "") + juce::String (db, 1) + " dB",
+                    lv, juce::Justification::centredLeft);
+
         // meter
         auto m = juce::Rectangle<int> (header.getRight() - 16 - 18, header.getY() + 12, 18, header.getHeight() - 24);
         for (int c = 0; c < 2; ++c)
@@ -284,8 +367,8 @@ void RiddimContent::paint (juce::Graphics& g)
             g.setColour (Col::inset);
             g.fillRoundedRectangle (bar, 2.0f);
             const float pk = juce::jlimit (0.0f, 1.0f, proc.getPeak (c));
-            const float db = juce::jmax (-48.0f, dsp::gainToDb (pk));
-            auto fill = bar.withTop (bar.getBottom() - bar.getHeight() * (db + 48.0f) / 48.0f);
+            const float pdb = juce::jmax (-48.0f, dsp::gainToDb (pk));
+            auto fill = bar.withTop (bar.getBottom() - bar.getHeight() * (pdb + 48.0f) / 48.0f);
             g.setColour (pk > 0.98f ? Col::red : Col::accent);
             g.fillRoundedRectangle (fill, 2.0f);
         }
@@ -294,8 +377,18 @@ void RiddimContent::paint (juce::Graphics& g)
     auto sample = proc.getSample();
 
     // ---- 01 source
-    panel (g, pSource, "01" + dot + "Source sample",
-           sample ? sample->name.substring (0, 24) + dot + juce::String (sample->durationSeconds(), 2) + " s" : juce::String());
+    panel (g, pSource, "01" + dot + "Source");
+    {
+        auto nameArea = juce::Rectangle<int> (prevSample.getRight() + 4, prevSample.getY(), nextSample.getX() - prevSample.getRight() - 8, prevSample.getHeight());
+        const auto folderPos = proc.getFolderPosition();
+        g.setColour (Col::text2);
+        g.setFont (Fonts::ui (11.5f, true));
+        g.drawFittedText (sample ? sample->name : juce::String(), nameArea.withTrimmedBottom (9), juce::Justification::centred, 1);
+        g.setColour (Col::muted);
+        g.setFont (Fonts::mono (9.0f));
+        g.drawText ((folderPos.isNotEmpty() ? folderPos + dot : juce::String()) + (sample ? juce::String (sample->durationSeconds(), 2) + " s" : juce::String()),
+                    nameArea.withTrimmedTop (13), juce::Justification::centred);
+    }
     if (sample)
     {
         auto r = pSource.reduced (16);
@@ -324,18 +417,12 @@ void RiddimContent::paint (juce::Graphics& g)
     static const char* modeDesc[] { "Scans the sample like a graintable", "Sample cycles folded into phased copies", "Sample drives FM of a square carrier" };
     const int mode = juce::jlimit (0, 2, (int) s.getRawParameterValue (ID::mode)->load());
     panel (g, pEngine, "02" + dot + "Engine" + dot + modeNames()[mode], modeDesc[mode]);
-
     panel (g, pSub, "03" + dot + "Sub");
-    g.setColour (juce::Colour (0xff003322));
-    auto mono = juce::Rectangle<int> (pSub.getX() + 92, pSub.getY() + 17, 40, 16);
-    g.fillRoundedRectangle (mono.toFloat(), 4.0f);
-    g.setColour (Col::sub);
-    g.setFont (Fonts::mono (10.0f, true));
-    g.drawText ("MONO", mono, juce::Justification::centred);
-
-    panel (g, pRhythm, "04" + dot + "Rhythm");
-    panel (g, pFills, "05" + dot + "Fills" + dot + "notes " + juce::String (kFillBaseNote) + "-" + juce::String (kFillBaseNote + 3));
-    panel (g, pFx, "06" + dot + "FX chain", "filter > drive > flange > chorus > OTT > clip" + dot + "sub bypasses chain");
+    panel (g, pEnv, "04" + dot + "Amp envelope", "ADSR per note" + dot + "fades per step", 0);
+    panel (g, pPlay, "05" + dot + "Sample play" + dot + "tune mode", "", 0);
+    panel (g, pRhythm, "06" + dot + "Rhythm");
+    panel (g, pFills, "07" + dot + "Fills");
+    panel (g, pFx, "08" + dot + "FX chain", "filter > drive > flange > chorus > OTT > clip" + dot + "master dist on everything incl. sub");
 
     // ---- macros
     {
@@ -366,8 +453,8 @@ RiddimEditor::RiddimEditor (RiddimProcessor& p) : AudioProcessorEditor (p), cont
     content.setSize (RiddimContent::W, RiddimContent::H);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) RiddimContent::W / RiddimContent::H);
-    setResizeLimits (640, 470, 1920, 1410);
-    setSize (1024, 752);
+    setResizeLimits (640, 550, 1920, 1650);
+    setSize (960, 825);
 }
 
 RiddimEditor::~RiddimEditor() { setLookAndFeel (nullptr); }

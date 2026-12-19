@@ -208,3 +208,79 @@ void FxChain::process (const FxParams& p, const float* in, const float* cutoffMu
         outL[i] = l; outR[i] = r;
     }
 }
+
+//==============================================================================
+void MasterDist::prepare (double sampleRate, int maxBlock)
+{
+    sr = sampleRate;
+    os = std::make_unique<juce::dsp::Oversampling<float>> (2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
+    os->initProcessing ((size_t) maxBlock);
+    buf.setSize (2, maxBlock);
+    reset();
+}
+
+void MasterDist::reset()
+{
+    if (os) os->reset();
+    lp.fill (0.0f); hold.fill (0.0f); holdCount = 0;
+}
+
+void MasterDist::process (float* L, float* R, int num, int type, float driveDb, float toneHz, float mix)
+{
+    buf.copyFrom (0, 0, L, num);
+    buf.copyFrom (1, 0, R, num);
+    const float pre = dsp::dbToGain (driveDb), comp = dsp::dbToGain (-driveDb * 0.55f);
+
+    if (type == 2)
+    {
+        // bit / sample-rate crush at the base rate
+        const float amt = juce::jlimit (0.0f, 1.0f, driveDb / 36.0f);
+        const float levels = std::pow (2.0f, 14.0f - 11.0f * amt);
+        const int step = 1 + (int) (amt * 15.0f);
+        for (int i = 0; i < num; ++i)
+        {
+            if (holdCount <= 0)
+            {
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float x = juce::jlimit (-1.0f, 1.0f, buf.getSample (c, i) * (1.0f + amt * 2.0f));
+                    hold[(size_t) c] = std::round (x * levels) / levels;
+                }
+                holdCount = step;
+            }
+            --holdCount;
+            buf.setSample (0, i, hold[0]);
+            buf.setSample (1, i, hold[1]);
+        }
+    }
+    else
+    {
+        juce::dsp::AudioBlock<float> blk (buf);
+        auto sub = blk.getSubBlock (0, (size_t) num);
+        auto up = os->processSamplesUp (sub);
+        for (size_t c = 0; c < up.getNumChannels(); ++c)
+        {
+            float* u = up.getChannelPointer (c);
+            for (size_t i = 0; i < up.getNumSamples(); ++i)
+            {
+                const float x = u[i] * pre;
+                u[i] = (type == 0 ? std::tanh (x) : juce::jlimit (-1.0f, 1.0f, x)) * comp;
+            }
+        }
+        os->processSamplesDown (sub);
+    }
+
+    // tone (1-pole low-pass) + dry/wet
+    const float a = 1.0f - std::exp (-2.0f * dsp::kPi * juce::jlimit (200.0f, (float) sr * 0.45f, toneHz) / (float) sr);
+    const bool toneOn = toneHz < 19500.0f;
+    for (int i = 0; i < num; ++i)
+    {
+        for (int c = 0; c < 2; ++c)
+        {
+            float w = buf.getSample (c, i);
+            if (toneOn) { lp[(size_t) c] += a * (w - lp[(size_t) c]); w = lp[(size_t) c]; }
+            float& d = c == 0 ? L[i] : R[i];
+            d = d + mix * (w - d);
+        }
+    }
+}

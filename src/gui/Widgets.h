@@ -53,6 +53,48 @@ private:
     std::unique_ptr<APVTS::ButtonAttachment> att;
 };
 
+// Small text toggle (M / S / LOCK style) bound to a bool parameter.
+class SmallToggle : public juce::TextButton
+{
+public:
+    SmallToggle (APVTS& s, const juce::String& paramId, const juce::String& text, juce::Colour onColour = Col::accent);
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+private:
+    juce::Colour onColour;
+    std::unique_ptr<APVTS::ButtonAttachment> att;
+};
+
+// Draws the note ADSR curve with the step fades.
+class AdsrView : public juce::Component, private juce::Timer
+{
+public:
+    AdsrView (APVTS& s) : state (s) { startTimerHz (15); }
+    void paint (juce::Graphics&) override;
+private:
+    APVTS& state;
+    void timerCallback() override { repaint(); }
+};
+
+// Fill pad: hold the left part to play the fill live, drag the WAV tab into the DAW
+// (or click it to render and show the file).
+class FillButton : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    FillButton (RiddimProcessor& p, int what, const juce::String& name, const juce::String& sub);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+private:
+    RiddimProcessor& proc;
+    int what;
+    juce::String name, sub;
+    bool pressingFill = false, inTab = false, dragged = false, busy = false;
+    juce::Rectangle<int> tabArea() const;
+};
+
 class Choice : public juce::ComboBox
 {
 public:
@@ -91,9 +133,16 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { hover = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { hover = false; repaint(); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
 private:
     RiddimProcessor& proc;
     bool hover = false;
+    int dragMarker = -1; // 0 start, 1 end
+    juce::Rectangle<float> inner() const { return getLocalBounds().toFloat().reduced (4.0f, 0.0f); }
+    float xFor (float norm) const { auto r = inner(); return r.getX() + r.getWidth() * norm; }
+    int markerAt (float x) const;
     std::unique_ptr<juce::FileChooser> chooser;
     void timerCallback() override { repaint(); }
 };

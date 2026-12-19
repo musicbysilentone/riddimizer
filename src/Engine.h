@@ -10,6 +10,9 @@ struct EngineParams
 {
     int   mode = 1, copies = 4, rate = 2, length = 12, shape = 0, target = 0, subOct = -1;
     float scan = 0.38f, spread = 22.0f, detune = 6.0f, grainMs = 40.0f, fm = 0.35f, ratio = 2.0f, fold = 0.2f;
+    float regStart = 0.0f, regEnd = 1.0f, playSpeed = 0.0f, sampleSemis = 0.0f;
+    int   tuneMode = 0; // 0 pitch, 1 fm, 2 switch per step
+    float ampA = 1.0f, ampD = 400.0f, ampS = 1.0f, ampR = 30.0f, fadeIn = 1.5f, fadeOut = 6.0f;
     float subLevelDb = -4.0f, subShape = 0.0f;
     bool  subFollow = true, retrig = true;
     float swing = 0.54f, gate = 0.82f, depth = 0.6f, amtCut = 0.3f, amtFm = 0.15f;
@@ -30,6 +33,7 @@ inline constexpr int kFillBaseNote = 24;
 
 // Mono riddim voice: sample engines + sub + rhythm sequencer + fills.
 // Writes the main signal, the sub signal and a per-sample cutoff multiplier.
+// Everything is deterministic: the same note with the same patch sounds the same.
 class Engine
 {
 public:
@@ -46,40 +50,48 @@ public:
     void render (const EngineParams& p, const HostTime& host, int hostOffset,
                  float* main, float* sub, float* cutoffMul, int start, int num);
 
-    // For the GUI
+    // For the GUI / level match
     int   currentStep() const noexcept       { return uiStep.load(); }
     float currentScan() const noexcept       { return uiScan.load(); }
     float currentNoteHz() const noexcept     { return (float) noteHz; }
-    bool  isStopped() const noexcept         { return fillDown[FillStop]; }
+    int   lastNote() const noexcept          { return lastNoteNum.load(); }
+    bool  isSounding() const noexcept        { return gateHeld || noteEnv > 1.0e-4f; }
+    bool  isGateHeld() const noexcept        { return gateHeld; }
 
 private:
     double sr = 48000.0;
     const SampleData* sample = nullptr;
 
-    // notes (mono, last-note priority)
+    // notes (mono, last-note priority, retrigger)
     std::vector<int> held;
     int    note = 38;
     double noteHz = 73.42;
     float  bendSemis = 0.0f, wheelRange = 12.0f;
     bool   gateHeld = false;
     double beatsSinceNote = 0.0;
+    double scanTravel = 0.0;
+    std::atomic<int> lastNoteNum { 38 };
+
+    // note ADSR
+    enum class Stage { Idle, Attack, Decay, Sustain, Release };
+    Stage stage = Stage::Idle;
+    float noteEnv = 0.0f;
 
     // fills
     std::array<bool, kNumFills> fillDown {};
-    double gunT = 10.0;   // seconds since gunshot trigger
-    double bendT = 0.0;   // seconds the bend fill has been held
+    double gunT = 10.0;
+    double bendT = 0.0;
     float  fillBend = 0.0f;
 
     // oscillator state
     static constexpr int kMaxCopies = 8;
     std::array<double, kMaxCopies> phase {};
-    double modPhase = 0.0;
+    double modPhase = 0.0, tunePhase = 0.0;
     struct Grain { double pos = 0.0; int age = 0, len = 1; bool active = false; };
     std::array<std::array<Grain, 2>, kMaxCopies> grains {};
     juce::Random rng { 1234 };
 
-    // envelopes
-    float amp = 0.0f, subAmp = 0.0f, stopGain = 1.0f;
+    float stepEnv = 0.0f, stopGain = 1.0f;
     dsp::Smoother scanS, fmS, foldS;
     double subPhase = 0.0;
 
@@ -87,5 +99,5 @@ private:
     std::atomic<float> uiScan { 0.0f };
 
     void restartNote();
-    float renderGrain (const EngineParams& p, double freq, float scan, float fmAmt, int copies, int dir);
+    float renderGrain (const EngineParams& p, double freq, double pos, float fmAmt, int copies, int dir);
 };

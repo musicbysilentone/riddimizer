@@ -16,6 +16,29 @@ namespace ID
     inline constexpr const char* ratio   = "ratio";
     inline constexpr const char* fold    = "fold";
 
+    // sample voice: region, playback, tuning
+    inline constexpr const char* regStart  = "regStart";
+    inline constexpr const char* regEnd    = "regEnd";
+    inline constexpr const char* playSpeed = "playSpeed";
+    inline constexpr const char* smpOct    = "smpOct";
+    inline constexpr const char* smpSemi   = "smpSemi";
+    inline constexpr const char* smpFine   = "smpFine";
+    inline constexpr const char* tuneMode  = "tuneMode";
+
+    // amp envelope
+    inline constexpr const char* ampA    = "ampA";
+    inline constexpr const char* ampD    = "ampD";
+    inline constexpr const char* ampS    = "ampS";
+    inline constexpr const char* ampR    = "ampR";
+    inline constexpr const char* fadeIn  = "fadeIn";
+    inline constexpr const char* fadeOut = "fadeOut";
+
+    // mute / solo
+    inline constexpr const char* mainMute = "mainMute";
+    inline constexpr const char* mainSolo = "mainSolo";
+    inline constexpr const char* subMute  = "subMute";
+    inline constexpr const char* subSolo  = "subSolo";
+
     // 03 sub
     inline constexpr const char* subLevel  = "subLevel";
     inline constexpr const char* subOct    = "subOct";
@@ -64,6 +87,13 @@ namespace ID
     inline constexpr const char* eqFreq   = "eqFreq";
     inline constexpr const char* eqGain   = "eqGain";
 
+    // master distortion (whole sound)
+    inline constexpr const char* mdOn    = "mdOn";
+    inline constexpr const char* mdType  = "mdType";
+    inline constexpr const char* mdDrive = "mdDrive";
+    inline constexpr const char* mdTone  = "mdTone";
+    inline constexpr const char* mdMix   = "mdMix";
+
     // macros + output
     inline constexpr const char* grit   = "grit";
     inline constexpr const char* wub    = "wub";
@@ -81,6 +111,8 @@ inline const juce::StringArray& rateNames()   { static juce::StringArray a { "1/
 inline const juce::StringArray& shapeNames()  { static juce::StringArray a { "SAW DOWN", "SQUARE", "TRIANGLE", "RAMP UP" }; return a; }
 inline const juce::StringArray& targetNames() { static juce::StringArray a { "Scan position", "Cutoff", "FM amount", "Fold", "Volume only" }; return a; }
 inline const juce::StringArray& fltNames()    { static juce::StringArray a { "LOWPASS", "BANDPASS", "NOTCH", "COMB" }; return a; }
+inline const juce::StringArray& tuneModeNames() { static juce::StringArray a { "PITCH", "FM", "SWITCH" }; return a; }
+inline const juce::StringArray& mdNames()     { static juce::StringArray a { "SOFT", "HARD", "CRUSH" }; return a; }
 inline const juce::StringArray& drvNames()    { static juce::StringArray a { "TUBE", "DIODE", "FOLD" }; return a; }
 
 // Length of one step in quarter notes for each rate choice.
@@ -129,6 +161,26 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     f (ID::fm, "FM", { 0.0f, 1.0f }, 0.35f, pct);
     f (ID::ratio, "Ratio", { 0.5f, 8.0f, 0.5f }, 2.0f, [] (float v, int) { return String (v, 1) + ":1"; });
     f (ID::fold, "Fold", { 0.0f, 1.0f }, 0.2f, pct);
+
+    f (ID::regStart, "Region Start", { 0.0f, 1.0f }, 0.0f, pct);
+    f (ID::regEnd, "Region End", { 0.0f, 1.0f }, 1.0f, pct);
+    f (ID::playSpeed, "Play Speed", { -2.0f, 2.0f }, 0.0f, [] (float v, int) { return std::abs (v) < 0.005f ? String ("Hold") : String (v, 2) + "x"; });
+    i (ID::smpOct, "Sample Octave", -3, 3, 0);
+    i (ID::smpSemi, "Sample Semitone", -12, 12, 0);
+    c (ID::tuneMode, "Tune Mode", tuneModeNames(), 0);
+    f (ID::smpFine, "Sample Fine", { -100.0f, 100.0f }, 0.0f, [] (float v, int) { return String (roundToInt (v)) + " ct"; });
+
+    f (ID::ampA, "Attack", skew (0.5f, 2000.0f, 50.0f), 1.0f, ms);
+    f (ID::ampD, "Decay", skew (1.0f, 4000.0f, 300.0f), 400.0f, ms);
+    f (ID::ampS, "Sustain", { 0.0f, 1.0f }, 1.0f, pct);
+    f (ID::ampR, "Release", skew (1.0f, 4000.0f, 200.0f), 30.0f, ms);
+    f (ID::fadeIn, "Step Fade In", skew (0.1f, 50.0f, 5.0f), 1.5f, ms);
+    f (ID::fadeOut, "Step Fade Out", skew (0.5f, 300.0f, 30.0f), 6.0f, ms);
+
+    b (ID::mainMute, "Sample Mute", false);
+    b (ID::mainSolo, "Sample Solo", false);
+    b (ID::subMute, "Sub Mute", false);
+    b (ID::subSolo, "Sub Solo", false);
 
     f (ID::subLevel, "Sub Level", { -60.0f, 6.0f }, -4.0f, db);
     i (ID::subOct, "Sub Octave", -2, 0, -1);
@@ -186,13 +238,19 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     f (ID::eqFreq, "Tame Freq", skew (1000.0f, 6000.0f, 2600.0f), 2600.0f, hz);
     f (ID::eqGain, "Tame Gain", { -12.0f, 0.0f }, -3.0f, db);
 
+    b (ID::mdOn, "Master Dist On", false);
+    c (ID::mdType, "Master Dist Type", mdNames(), 0);
+    f (ID::mdDrive, "Master Dist Drive", { 0.0f, 36.0f }, 12.0f, [] (float v, int) { return "+" + String (v, 1) + " dB"; });
+    f (ID::mdTone, "Master Dist Tone", skew (800.0f, 20000.0f, 5000.0f), 20000.0f, [hz] (float v, int n) { return v >= 19500.0f ? String ("OPEN") : hz (v, n); });
+    f (ID::mdMix, "Master Dist Mix", { 0.0f, 1.0f }, 1.0f, pct);
+
     f (ID::grit,   "GRIT",   { 0.0f, 1.0f }, 0.5f, pct);
     f (ID::wub,    "WUB",    { 0.0f, 1.0f }, 0.5f, pct);
     f (ID::metal,  "METAL",  { 0.0f, 1.0f }, 0.5f, pct);
     f (ID::squash, "SQUASH", { 0.0f, 1.0f }, 0.5f, pct);
     f (ID::flow,   "FLOW",   { 0.0f, 1.0f }, 0.5f, pct);
     f (ID::outGain, "Output", { -24.0f, 12.0f }, 0.0f, db);
-    b (ID::autoLevel, "Auto Level", true);
+    b (ID::autoLevel, "Level Match", true);
 
     return l;
 }
