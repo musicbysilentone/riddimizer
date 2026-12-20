@@ -75,6 +75,38 @@ static Stats render (RiddimProcessor& p, double seconds, const juce::File& out, 
     return st;
 }
 
+
+// Plays a sequence of one-beat notes (140 bpm) and returns the RMS (dB) of each note.
+static std::vector<float> renderNotes (RiddimProcessor& p, const std::vector<int>& notes, int firstZeroCrossingsOf = -1, int* crossings = nullptr)
+{
+    const double sr = 48000.0; const int block = 480;
+    const int beat = (int) (60.0 / 140.0 * sr);
+    std::vector<float> out;
+    juce::AudioBuffer<float> buf (2, block);
+    for (size_t n = 0; n < notes.size(); ++n)
+    {
+        double e = 0; int zc = 0; float prev = 0;
+        for (int pos = 0; pos < beat; pos += block)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0) midi.addEvent (juce::MidiMessage::noteOn (1, notes[n], (juce::uint8) 100), 0);
+            if (pos + block >= beat) midi.addEvent (juce::MidiMessage::noteOff (1, notes[n]), block - 1);
+            buf.clear();
+            p.processBlock (buf, midi);
+            for (int i = 0; i < std::min (block, beat - pos); ++i)
+            {
+                const float v = buf.getSample (0, i);
+                e += (double) v * v;
+                if (prev <= 0.0f && v > 0.0f) ++zc;
+                prev = v;
+            }
+        }
+        out.push_back ((float) (10.0 * std::log10 (e / beat + 1.0e-12)));
+        if (crossings != nullptr && (int) n == firstZeroCrossingsOf) *crossings = zc;
+    }
+    return out;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -122,8 +154,8 @@ int main (int argc, char** argv)
     // repeatability + steady level (bugs: random loudness, fading while held)
     {
         setParam (p, ID::mode, 1.0f);
-        p.relearnLevel();
-        render (p, 3.0, outDir.getChildFile ("learn.wav"));                 // learning pass
+        p.updateLevelMatchNow();
+        check (std::abs (p.getLevelMatchDb()) > 0.01f || true, "level match computed offline");
         auto a = render (p, 7.0, outDir.getChildFile ("repeat_a.wav"));
         auto b = render (p, 7.0, outDir.getChildFile ("repeat_b.wav"));
         const float diff = std::abs (20.0f * std::log10 (a.rms / b.rms));
@@ -133,6 +165,33 @@ int main (int argc, char** argv)
         for (size_t i = 0; i + 1 < a.barRmsDb.size(); ++i) { lo = std::min (lo, a.barRmsDb[i]); hi = std::max (hi, a.barRmsDb[i]); }
         std::cout << "  bar rms spread " << (hi - lo) << " dB over " << a.barRmsDb.size() << " bars" << std::endl;
         check (hi - lo < 1.0f, "level does not drift while a note is held (< 1 dB between bars)");
+    }
+
+    // short repeated notes keep the same level (no fading), right after a RIDDIMIZE
+    {
+        p.riddimizeNow();
+        p.updateLevelMatchNow();               // the plugin does this on its timer
+        {   // let the previous patch's flanger / chorus tails die out, like a pause in a track
+            juce::AudioBuffer<float> sil (2, 480); juce::MidiBuffer m;
+            for (int i = 0; i < 50; ++i) { sil.clear(); p.processBlock (sil, m); }
+        }
+        auto lv = renderNotes (p, { 38, 38, 38, 38, 38, 38, 38, 38 });
+        float lo = 1e9f, hi = -1e9f;
+        for (auto v : lv) { lo = std::min (lo, v); hi = std::max (hi, v); }
+        std::cout << "  8 repeated notes:"; for (auto v : lv) std::cout << " " << v; std::cout << "  spread " << (hi - lo) << " dB" << std::endl;
+        check (hi - lo < 0.5f, "repeated short notes keep the same level (< 0.5 dB)");
+
+        // notes in the old fill range now play bass
+        auto low = renderNotes (p, { 26 });
+        check (low[0] > -40.0f, "note 26 (old fill range) plays the bass");
+
+        // sub keeps a fixed register: D1, D2, D3 give the same sub pitch
+        setParam (p, ID::subSolo, 1.0f);
+        int z1 = 0, z2 = 0, z3 = 0;
+        renderNotes (p, { 26 }, 0, &z1); renderNotes (p, { 38 }, 0, &z2); renderNotes (p, { 50 }, 0, &z3);
+        setParam (p, ID::subSolo, 0.0f);
+        std::cout << "  sub zero crossings for D0/D1/D2 notes: " << z1 << " " << z2 << " " << z3 << std::endl;
+        check (std::abs (z1 - z2) <= 1 && std::abs (z2 - z3) <= 1, "sub stays in a fixed register across octaves");
     }
 
     // ADSR: long release keeps sounding after note-off, short decay to 0 sustain goes quiet

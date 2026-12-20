@@ -183,7 +183,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     b (ID::subSolo, "Sub Solo", false);
 
     f (ID::subLevel, "Sub Level", { -60.0f, 6.0f }, -4.0f, db);
-    i (ID::subOct, "Sub Octave", -2, 0, -1);
+    i (ID::subOct, "Sub Register", -2, 0, -1);
     f (ID::subShape, "Sub Shape", { 0.0f, 1.0f }, 0.0f, [] (float v, int) { return v < 0.05f ? String ("Sine") : (v > 0.95f ? String ("Tri") : String (roundToInt (v * 100)) + "% tri"); });
     f (ID::xover, "Crossover", skew (40.0f, 300.0f, 120.0f), 120.0f, hz);
     b (ID::subFollow, "Sub Follows Bass", true);

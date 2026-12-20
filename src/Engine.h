@@ -29,7 +29,7 @@ struct HostTime
 
 // Fill IDs (MIDI notes 24..27 or GUI buttons).
 enum Fill { FillGunshot = 0, FillStop, FillReverse, FillBend, kNumFills };
-inline constexpr int kFillBaseNote = 24;
+inline constexpr int kFillBaseNote = 96; // C6..D#6 in Ableton naming, far above any bass line
 
 // Mono riddim voice: sample engines + sub + rhythm sequencer + fills.
 // Writes the main signal, the sub signal and a per-sample cutoff multiplier.

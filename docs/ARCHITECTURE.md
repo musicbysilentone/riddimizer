@@ -67,7 +67,9 @@ Per sample:
 
 Main path → LR4 high-pass at X-OVER → mute/solo → + sub → **master distortion** (4× oversampled soft/hard, or bit/rate crush, 1-pole tone, mix) → **level match** → output gain → soft limiter (transparent below −2 dBFS).
 
-**Level match** no longer rides the gain continuously (that made notes fade and sound different every time). After a patch change it measures 1.5 s of held-note output, sets `−16 dBFS − RMS` (−18…+12 dB) and keeps that fixed; the value is saved with the project.
+**Level match** never changes the gain while you play. On every patch change the message thread renders one pattern offline (same code path as the WAV export), measures its RMS and sets `−16 dBFS − RMS` (−18…+12 dB); the value is saved with the project.
+
+**Sub register**: the sub plays the pitch class of the note in a fixed octave (`C1 × 2^(octave+1)` upwards), so transposing the played note by octaves only moves the sample voice.
 
 ## Offline renders (fills → WAV)
 

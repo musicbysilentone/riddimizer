@@ -315,8 +315,11 @@ void Engine::render (const EngineParams& p, const HostTime& host, int hostOffset
 
         main[i] = y * stepEnv * level * volMod * stopGain;
 
-        // ---- sub (follows the played note, not the sample tuning)
-        const double subFreq = noteHz * std::exp2 ((bendSemis + fillBend) / 12.0 + p.subOct);
+        // ---- sub: fixed register. Only the pitch class of the played note matters,
+        // so playing an octave up or down changes the sample voice but not the sub.
+        // OCTAVE picks the register: -2 = C0-B0, -1 = C1-B1 (default), 0 = C2-B2.
+        const double subBase = 32.703195662574829 * std::exp2 ((double) p.subOct + 1.0);
+        const double subFreq = subBase * std::exp2 ((double) (note % 12) / 12.0 + (bendSemis + fillBend) / 12.0);
         subPhase += subFreq / sr;
         subPhase -= std::floor (subPhase);
         const float sine = std::sin (2.0f * dsp::kPi * (float) subPhase);

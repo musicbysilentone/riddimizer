@@ -49,7 +49,7 @@ downloads the newest successful build and runs the installer.
 2. Drag any audio file onto the waveform (or click it to browse).
 3. Hit **RIDDIMIZE** until something bites. Use `<` `>` to go back through results, **LOCK** a block to keep it.
 4. Shape it with the five macros: **GRIT**, **WUB**, **METAL**, **SQUASH**, **FLOW**.
-5. Notes 24–27 trigger fills: gunshot, stop, reverse, bend. Drag a fill's **WAV** tab (or the pattern loop) straight into your DAW.
+5. Notes 96–99 (C6–D#6) trigger fills: gunshot, stop, reverse, bend. Drag a fill's **WAV** tab (or the pattern loop) straight into your DAW.
 
 What's new in 1.1: note ADSR + step fades, sample region / play speed / tuning with **TUNE MODE** (pitch, FM or switching per step),
 browsing samples in a folder, mute/solo for the sample and the sub, master distortion, fills rendered to WAV,

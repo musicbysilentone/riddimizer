@@ -23,7 +23,7 @@ takže každý úder je stejně tvrdý.
 | `<` `>` | Předchozí / další výsledek RIDDIMIZE (posledních 64). |
 | Jméno patche | Název samplu · číslo seedu. |
 | **A / B** | Dvě paměti pro porovnání. Přepnutím se aktuální stav uloží do původního slotu. |
-| **LEVEL MATCH** | Při prvních tónech nového patche (RIDDIMIZE, nový sample, A/B, historie) se plugin naučí jeho hlasitost (cíl cca −16 dB RMS) a pak ji **drží pevně**. Vedle je vidět naučená korekce v dB, během učení svítí *LEARNING*. Hlasitost se tak během hraní nemění a stejná nota zní pokaždé stejně. |
+| **LEVEL MATCH** | Při každé změně patche (RIDDIMIZE, nový sample, A/B, historie) si plugin na pozadí potichu vyrenderuje jeden pattern, změří hlasitost (cíl cca −16 dB RMS) a nastaví korekci **ještě než zahraješ**. Ta pak drží pevně, takže se hlasitost během hraní nikdy nemění. Vedle je vidět korekce v dB. |
 | **OUT** | Výstupní hlasitost. Na konci je měkký limiter, takže výstup nepřekročí 0 dBFS. |
 
 ## Co je nového ve verzi 1.1
@@ -88,7 +88,7 @@ Náhled nahoře ukazuje aktuální periodu ve všech kopiích.
 | Prvek | Význam |
 |---|---|
 | **LEVEL** | Hlasitost subu (úplně vlevo = vypnuto). |
-| **OCTAVE** | 0, −1 nebo −2 oktávy pod hranou notou. |
+| **OCTAVE** | Pevný rejstřík subu: −1 = C1–B1 (33–62 Hz, výchozí), −2 = C0–B0, 0 = C2–B2. Sub bere ze zahrané noty jen tón, ne oktávu, takže hraní o oktávu výš nebo níž mění jen sample a spodek zůstává pevný. |
 | **SHAPE** | Sinus → trojúhelník. |
 | **X-OVER** | Dělicí frekvence mezi subem a hlavním basem. |
 | **Sub follows bass envelope** | Zapnuto: sub se seká v rytmu s basem. Vypnuto: sub drží celou dobu noty. |
@@ -132,14 +132,14 @@ Step sekvencer synchronizovaný na tempo hostitele, který bas seká a zároveň
 
 ## 07 · Fills
 
-Drž tlačítko, nebo hraj MIDI noty **24–27** (v Abletonu C0–D#0):
+Drž tlačítko, nebo hraj MIDI noty **96–99** (v Abletonu C6–D#6, vysoko nad basovou linkou, aby se nepletly s basem):
 
 | Nota | Fill | Co dělá |
 |---|---|---|
-| 24 | **GUNSHOT** | Rychlý pád výšky o 2 oktávy + FM výbuch (~180 ms). |
-| 25 | **STOP** | Ztlumí bas i sub, dokud držíš. |
-| 26 | **REVERSE** | Čte sample / periody pozpátku. |
-| 27 | **BEND** | Ohne výšku o oktávu dolů během jedné doby. |
+| 96 | **GUNSHOT** | Rychlý pád výšky o 2 oktávy + FM výbuch (~180 ms). |
+| 97 | **STOP** | Ztlumí bas i sub, dokud držíš. |
+| 98 | **REVERSE** | Čte sample / periody pozpátku. |
+| 99 | **BEND** | Ohne výšku o oktávu dolů během jedné doby. |
 
 Fill noty nemění výšku basu, takže je můžeš hrát nad držícím tónem.
 

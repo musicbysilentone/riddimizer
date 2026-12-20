@@ -48,6 +48,8 @@ public:
 
     // ---- offline render for drag & drop (0..3 = fills, 4 = one pattern loop)
     juce::File renderToWav (int what);
+    juce::AudioBuffer<float> renderOffline (int what, bool applyOutputGain);
+    void updateLevelMatchNow();   // renders one pattern silently and sets the level
     static juce::String renderName (int what);
     juce::String getLastError() const { return lastError; }
     bool isAnalysing() const { return analysing; }
@@ -96,7 +98,6 @@ private:
     // level match: learn the loudness of a new patch while notes play, then freeze it
     std::atomic<bool> relearn { true }, learning { false };
     std::atomic<float> learnedDb { 0.0f };
-    double learnEnergy = 0.0; int learnCount = 0;
     float appliedLevelDb = 0.0f;
     std::atomic<double> lastBpm { 140.0 };
     std::array<std::atomic<float>, 2> peak { 0.0f, 0.0f };
