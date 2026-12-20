@@ -33,9 +33,11 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DRIDDIMIZER_BUILD_TESTS=ON
       - name: Build
-        run: cmake --build build --target RiddimizerRenderTest
-      - name: Run render test
-        run: xvfb-run -a build/RiddimizerRenderTest_artefacts/$BUILD_TYPE/RiddimizerRenderTest test-output
+        run: cmake --build build --target RiddimizerRenderTest Sq4RenderTest
+      - name: Run render tests
+        run: |
+          xvfb-run -a build/RiddimizerRenderTest_artefacts/$BUILD_TYPE/RiddimizerRenderTest test-output
+          xvfb-run -a build/Sq4RenderTest_artefacts/$BUILD_TYPE/Sq4RenderTest test-output/sq4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -50,14 +52,17 @@ jobs:
       - name: Configure (universal arm64 + x86_64)
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=$BUILD_TYPE "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
       - name: Build VST3
-        run: cmake --build build --target Riddimizer_VST3
+        run: cmake --build build --target Riddimizer_VST3 RiddimizerSQ4_VST3
       - name: Ad-hoc sign
-        run: codesign --force --deep --sign - "build/Riddimizer_artefacts/$BUILD_TYPE/VST3/RIDDIMIZER.vst3"
+        run: |
+          codesign --force --deep --sign - "build/Riddimizer_artefacts/$BUILD_TYPE/VST3/RIDDIMIZER.vst3"
+          codesign --force --deep --sign - "build/RiddimizerSQ4_artefacts/$BUILD_TYPE/VST3/RIDDIMIZER SQ4.vst3"
       - name: Build installer
         run: |
           VERSION=$(grep -m1 -oE 'VERSION [0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt | cut -d' ' -f2)
-          bash installer/macos/build_pkg.sh "build/Riddimizer_artefacts/$BUILD_TYPE/VST3/RIDDIMIZER.vst3" "$VERSION" dist
-          cd "build/Riddimizer_artefacts/$BUILD_TYPE/VST3" && zip -qry "$GITHUB_WORKSPACE/dist/RIDDIMIZER-$VERSION-macOS-VST3.zip" RIDDIMIZER.vst3
+          bash installer/macos/build_pkg.sh "$VERSION" dist "build/Riddimizer_artefacts/$BUILD_TYPE/VST3/RIDDIMIZER.vst3" "build/RiddimizerSQ4_artefacts/$BUILD_TYPE/VST3/RIDDIMIZER SQ4.vst3"
+          (cd "build/Riddimizer_artefacts/$BUILD_TYPE/VST3" && zip -qry "$GITHUB_WORKSPACE/dist/RIDDIMIZER-$VERSION-macOS-VST3.zip" RIDDIMIZER.vst3)
+          (cd "build/RiddimizerSQ4_artefacts/$BUILD_TYPE/VST3" && zip -qry "$GITHUB_WORKSPACE/dist/RIDDIMIZER-SQ4-$VERSION-macOS-VST3.zip" "RIDDIMIZER SQ4.vst3")
       - uses: actions/upload-artifact@v4
         with:
           name: RIDDIMIZER-macOS
@@ -71,7 +76,7 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
       - name: Build VST3
-        run: cmake --build build --config $env:BUILD_TYPE --target Riddimizer_VST3
+        run: cmake --build build --config $env:BUILD_TYPE --target Riddimizer_VST3 RiddimizerSQ4_VST3
       - name: Install Inno Setup
         run: |
           if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
@@ -80,9 +85,11 @@ jobs:
         run: |
           $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+)' | Select-Object -First 1).Matches[0].Groups[1].Value
           $vst = Resolve-Path "build/Riddimizer_artefacts/$env:BUILD_TYPE/VST3/RIDDIMIZER.vst3"
+          $sq4 = Resolve-Path "build/RiddimizerSQ4_artefacts/$env:BUILD_TYPE/VST3/RIDDIMIZER SQ4.vst3"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DVst3Dir=$vst" "/Odist" installer\windows\riddimizer.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DVst3Dir=$vst" "/DSq4Dir=$sq4" "/Odist" installer\windows\riddimizer.iss
           Compress-Archive -Path $vst -DestinationPath "dist/RIDDIMIZER-$version-Windows-VST3.zip"
+          Compress-Archive -Path $sq4 -DestinationPath "dist/RIDDIMIZER-SQ4-$version-Windows-VST3.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: RIDDIMIZER-Windows

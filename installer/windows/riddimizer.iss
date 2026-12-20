@@ -7,6 +7,9 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\..\build\Riddimizer_artefacts\Release\VST3\RIDDIMIZER.vst3"
 #endif
+#ifndef Sq4Dir
+  #define Sq4Dir "..\..\build\RiddimizerSQ4_artefacts\Release\VST3\RIDDIMIZER SQ4.vst3"
+#endif
 
 [Setup]
 AppId={{6C1E0E52-8B7A-4F0E-9A3D-52D1D2A7F0B1}
@@ -23,10 +26,12 @@ OutputBaseFilename=RIDDIMIZER-{#AppVersion}-Windows-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayName=RIDDIMIZER VST3
+UninstallDisplayName=RIDDIMIZER + RIDDIMIZER SQ4 (VST3)
 
 [Files]
 Source: "{#Vst3Dir}\*"; DestDir: "{commoncf64}\VST3\RIDDIMIZER.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Sq4Dir}\*"; DestDir: "{commoncf64}\VST3\RIDDIMIZER SQ4.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commoncf64}\VST3\RIDDIMIZER.vst3"
+Type: filesandordirs; Name: "{commoncf64}\VST3\RIDDIMIZER SQ4.vst3"

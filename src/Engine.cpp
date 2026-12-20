@@ -96,10 +96,10 @@ static inline float stepShape (int shape, float frac) noexcept
         case 1: return 1.0f;                                 // square
         case 2: return 1.0f - std::abs (2.0f * frac - 1.0f); // triangle
         case 3: return frac;                                 // ramp up
-        default:                                             // DIP: drop to 0, climb back (Serum LFO from SQUARE 4)
-        {
+        default:                                             // DIP: LFO 1 of the Serum patch SQUARE 4 (12):
+        {                                                    // jump up, linear fall to 0.5, then drop to 0
             static constexpr float xs[] { 0.0f, 0.0227f, 0.6425f, 0.8729f, 1.0f };
-            static constexpr float ys[] { 1.0f, 0.0f, 0.4957f, 0.9955f, 1.0f };
+            static constexpr float ys[] { 0.0f, 1.0f, 0.5043f, 0.0045f, 0.0f };
             for (int i = 0; i < 4; ++i)
                 if (frac <= xs[i + 1]) return ys[i] + (ys[i + 1] - ys[i]) * (frac - xs[i]) / (xs[i + 1] - xs[i]);
             return 1.0f;

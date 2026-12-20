@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Builds an unsigned macOS installer that puts RIDDIMIZER.vst3 into
+# Builds an unsigned macOS installer that puts the given .vst3 bundles into
 # /Library/Audio/Plug-Ins/VST3.
-# usage: build_pkg.sh <path/to/RIDDIMIZER.vst3> <version> <out-dir>
+# usage: build_pkg.sh <version> <out-dir> <a.vst3> [b.vst3 ...]
 set -euo pipefail
 
-VST3="$1"
-VERSION="$2"
-OUT="$3"
+VERSION="$1"
+OUT="$2"
+shift 2
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
 
 mkdir -p "$OUT" "$WORK/root/Library/Audio/Plug-Ins/VST3" "$WORK/resources"
-cp -R "$VST3" "$WORK/root/Library/Audio/Plug-Ins/VST3/"
+for VST3 in "$@"; do cp -R "$VST3" "$WORK/root/Library/Audio/Plug-Ins/VST3/"; done
 cp "$HERE/welcome.html" "$WORK/resources/"
 
 pkgbuild \

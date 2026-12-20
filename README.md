@@ -10,6 +10,12 @@ One click on **RIDDIMIZE** builds a new patch from the same sample.
 
 ![RIDDIMIZER](docs/screenshot.png)
 
+## RIDDIMIZER SQ4
+
+A second instrument in the same installer: a re-creation of the Serum 2 patch **SQUARE 4 (12)** in which your own sample
+replaces Osc A's wavetable. Drop a sample, see the rendered C2 result right away, preview it, drag it into the DAW as WAV.
+Controls: **PHASE DIST**, **DISTORTION**, **CLEAN** (tames noisy samples), **OUTPUT**. Details (Czech): [docs/SQ4.cs.md](docs/SQ4.cs.md)
+
 ## Download
 
 Grab the latest build from **Releases** (tagged versions) or from the

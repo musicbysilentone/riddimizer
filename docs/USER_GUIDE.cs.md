@@ -124,7 +124,7 @@ Step sekvencer synchronizovaný na tempo hostitele, který bas seká a zároveň
   - sloupce: hodnota modulace v kroku (táhni nahoru a dolů)
   - kroužek označuje krok, který právě hraje
 - **Drives**: hlavní cíl modulace: *Scan position*, *Cutoff*, *FM amount*, *Fold* nebo *Volume only*.
-- **Tvar kroku**: *DIP* (na začátku kroku spadne na nulu a pomalu se vrací nahoru, převzato z LFO Serum presetu), *SAW DOWN* (každý úder se otevře a zavře, klasický wub), *SQUARE*, *TRIANGLE*, *RAMP UP*.
+- **Tvar kroku**: *DIP* (na začátku kroku vyskočí nahoru, lineárně klesá k polovině a kolem 64 % kroku spadne na nulu; převzato z LFO 1 Serum presetu), *SAW DOWN* (každý úder se otevře a zavře, klasický wub), *SQUARE*, *TRIANGLE*, *RAMP UP*.
 - **STEPS**: délka patternu (1–16).
 - **SWING**, **GATE**: posun sudých kroků a kolik z kroku zní.
 - **DEPTH**: síla hlavní modulace.

@@ -86,6 +86,33 @@ public:
         const float a0 = 1.0f + al / A;
         b0 = (1.0f + al * A) / a0; b1 = -2.0f * c / a0; b2 = (1.0f - al * A) / a0; a1 = -2.0f * c / a0; a2 = (1.0f - al / A) / a0;
     }
+    void setLowPass (float f, float q, float sr)
+    {
+        const float w0 = 2.0f * kPi * juce::jlimit (10.0f, sr * 0.45f, f) / sr, c = std::cos (w0), al = std::sin (w0) / (2.0f * q);
+        const float a0 = 1.0f + al;
+        b0 = (1.0f - c) * 0.5f / a0; b1 = (1.0f - c) / a0; b2 = b0; a1 = -2.0f * c / a0; a2 = (1.0f - al) / a0;
+    }
+    void setShelf (bool high, float f, float q, float gainDb, float sr)
+    {
+        const float A = std::pow (10.0f, gainDb / 40.0f);
+        const float w0 = 2.0f * kPi * juce::jlimit (10.0f, sr * 0.45f, f) / sr, c = std::cos (w0), s = std::sin (w0);
+        const float al = s / (2.0f * q), sq = 2.0f * std::sqrt (A) * al;
+        float a0;
+        if (high)
+        {
+            a0 = (A + 1) - (A - 1) * c + sq;
+            b0 = A * ((A + 1) + (A - 1) * c + sq) / a0; b1 = -2 * A * ((A - 1) + (A + 1) * c) / a0; b2 = A * ((A + 1) + (A - 1) * c - sq) / a0;
+            a1 = 2 * ((A - 1) - (A + 1) * c) / a0; a2 = ((A + 1) - (A - 1) * c - sq) / a0;
+        }
+        else
+        {
+            a0 = (A + 1) + (A - 1) * c + sq;
+            b0 = A * ((A + 1) - (A - 1) * c + sq) / a0; b1 = 2 * A * ((A - 1) - (A + 1) * c) / a0; b2 = A * ((A + 1) - (A - 1) * c - sq) / a0;
+            a1 = -2 * ((A - 1) + (A + 1) * c) / a0; a2 = ((A + 1) + (A - 1) * c - sq) / a0;
+        }
+    }
+    void setHighShelf (float f, float q, float g, float sr) { setShelf (true, f, q, g, sr); }
+    void setLowShelf (float f, float q, float g, float sr)  { setShelf (false, f, q, g, sr); }
     float process (float x) noexcept
     {
         const float y = b0 * x + z1;
