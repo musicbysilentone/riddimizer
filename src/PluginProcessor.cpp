@@ -62,6 +62,7 @@ void RiddimProcessor::readParams (EngineParams& e, FxParams& f, OutParams& o) co
     e.fm = juce::jlimit (0.0f, 1.5f, pf (ID::fm) + (grit - 0.5f) * 0.4f);
     e.ratio = pf (ID::ratio);
     e.fold = pf (ID::fold);
+    e.pdSine = pf (ID::pdSine);
     e.regStart = pf (ID::regStart);
     e.regEnd = pf (ID::regEnd);
     e.playSpeed = pf (ID::playSpeed);
@@ -389,8 +390,29 @@ void RiddimProcessor::pushToAudio (std::shared_ptr<const SampleData> s)
     relearnLevel();
 }
 
+// Sum of every parameter that changes the sound (not mute/solo/output/level match itself).
+double RiddimProcessor::soundParamHash() const
+{
+    double h = 0.0; int i = 1;
+    for (auto* prm : getParameters())
+    {
+        if (auto* wp = dynamic_cast<juce::AudioProcessorParameterWithID*> (prm))
+        {
+            const auto& id = wp->paramID;
+            if (id == ID::outGain || id == ID::autoLevel || id == ID::mainMute || id == ID::mainSolo
+                || id == ID::subMute || id == ID::subSolo) continue;
+        }
+        h += prm->getValue() * (double) (i++ % 97 + 1) * 1.000173;
+    }
+    return h;
+}
+
 void RiddimProcessor::timerCallback()
 {
+    // re-measure the level shortly after the sound stops changing (offline, applied between notes)
+    const double h = soundParamHash();
+    if (std::abs (h - lastParamHash) > 1.0e-9) { lastParamHash = h; paramsStableTicks = 0; }
+    else if (++paramsStableTicks == 3) relearn.store (true);
     if (relearn.exchange (false)) updateLevelMatchNow();
 
     std::shared_ptr<const SampleData> toFree;

@@ -60,6 +60,8 @@ RiddimContent::RiddimContent (RiddimProcessor& p)
     const std::pair<const char*, const char*> ek[] { { ID::scan, "SCAN" }, { ID::copies, "COPIES" }, { ID::spread, "SPREAD" }, { ID::detune, "DETUNE" },
                                                      { ID::grain, "GRAIN" }, { ID::fm, "FM" }, { ID::ratio, "RATIO" }, { ID::fold, "FOLD" } };
     for (auto& [id, l] : ek) addAndMakeVisible (engineKnobs.add (new Knob (s, id, l)));
+    sinePdKnob = std::make_unique<Knob> (s, ID::pdSine, "SINE PD");
+    addChildComponent (*sinePdKnob);
 
     const std::pair<const char*, const char*> sk[] { { ID::subLevel, "LEVEL" }, { ID::subOct, "OCTAVE" }, { ID::subShape, "SHAPE" }, { ID::xover, "X-OVER" } };
     for (auto& [id, l] : sk) addAndMakeVisible (subKnobs.add (new Knob (s, id, l, Col::sub)));
@@ -136,6 +138,20 @@ void RiddimContent::syncUpdater()
                                                                  : "Download and install RIDDIMIZER " + proc.updater.getLatestVersion());
 }
 
+// PD CHAIN re-uses FM / RATIO as square PD amount / square ratio and swaps GRAIN for SINE PD.
+void RiddimContent::updateModeKnobs()
+{
+    const int mode = (int) s.getRawParameterValue (ID::mode)->load();
+    if (mode == shownMode) return;
+    shownMode = mode;
+    const bool pd = mode == 3;
+    engineKnobs[4]->setVisible (! pd);
+    sinePdKnob->setVisible (pd);
+    engineKnobs[5]->setLabel (pd ? "SQ PD" : "FM");
+    engineKnobs[6]->setLabel (pd ? "SQ RATIO" : "RATIO");
+    repaint (pEngine);
+}
+
 void RiddimContent::syncFromProcessor()
 {
     aBtn.setToggleState (proc.getABSlot() == 0, juce::dontSendNotification);
@@ -205,6 +221,9 @@ void RiddimContent::resized()
         r.removeFromTop (12);
         const int w = r.getWidth() / engineKnobs.size();
         for (auto* k : engineKnobs) k->setBounds (r.removeFromLeft (w).reduced (2, 0));
+        sinePdKnob->setBounds (engineKnobs[4]->getBounds());
+        shownMode = -1;
+        updateModeKnobs();
     }
     // 03 sub
     {
@@ -414,8 +433,8 @@ void RiddimContent::paint (juce::Graphics& g)
     }
 
     // ---- 02 engine
-    static const char* modeDesc[] { "Scans the sample like a graintable", "Sample cycles folded into phased copies", "Sample drives FM of a square carrier" };
-    const int mode = juce::jlimit (0, 2, (int) s.getRawParameterValue (ID::mode)->load());
+    static const char* modeDesc[] { "Scans the sample like a graintable", "Sample cycles folded into phased copies", "Sample drives FM of a square carrier", "sine > PD > square > PD > sample (only the sample sounds)" };
+    const int mode = juce::jlimit (0, 3, (int) s.getRawParameterValue (ID::mode)->load());
     panel (g, pEngine, "02" + dot + "Engine" + dot + modeNames()[mode], modeDesc[mode]);
     panel (g, pSub, "03" + dot + "Sub");
     panel (g, pEnv, "04" + dot + "Amp envelope", "ADSR per note" + dot + "fades per step", 0);

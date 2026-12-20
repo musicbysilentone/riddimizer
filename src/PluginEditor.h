@@ -30,6 +30,9 @@ private:
     SmallToggle mainMute, mainSolo, subMute, subSolo;
     StackView stack;
     juce::OwnedArray<Knob> engineKnobs, subKnobs;
+    std::unique_ptr<Knob> sinePdKnob;
+    int shownMode = -1;
+    void updateModeKnobs();
     Toggle subFollow;
 
     // 04 envelope / 05 sample play
@@ -58,7 +61,7 @@ private:
     juce::Rectangle<int> header, pSource, pEngine, pSub, pEnv, pPlay, pRhythm, pFills, pFx, pMacros;
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    void timerCallback() override { repaint (header); repaint (pSource.withHeight (40)); }
+    void timerCallback() override { repaint (header); repaint (pSource.withHeight (40)); updateModeKnobs(); }
     void syncFromProcessor();
     void syncUpdater();
     void panel (juce::Graphics&, juce::Rectangle<int> r, const juce::String& title, const juce::String& right = {}, int rightInset = 60) const;

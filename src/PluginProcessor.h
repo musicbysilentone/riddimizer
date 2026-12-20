@@ -98,6 +98,8 @@ private:
     // level match: learn the loudness of a new patch while notes play, then freeze it
     std::atomic<bool> relearn { true }, learning { false };
     std::atomic<float> learnedDb { 0.0f };
+    double lastParamHash = 0.0; int paramsStableTicks = 0;
+    double soundParamHash() const;
     float appliedLevelDb = 0.0f;
     std::atomic<double> lastBpm { 140.0 };
     std::array<std::atomic<float>, 2> peak { 0.0f, 0.0f };

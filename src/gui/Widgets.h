@@ -13,6 +13,7 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
     juce::Slider slider;
+    void setLabel (const juce::String& l) { if (l != label) { label = l; slider.setTitle (l); repaint(); } }
 private:
     juce::String label, subtitle;
     bool horizontal;

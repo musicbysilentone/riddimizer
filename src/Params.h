@@ -6,7 +6,7 @@
 namespace ID
 {
     // 01 source / 02 engine
-    inline constexpr const char* mode    = "mode";     // 0 Grain, 1 Resynth x4, 2 FM Source
+    inline constexpr const char* mode    = "mode";     // 0 Grain, 1 Resynth x4, 2 FM Source, 3 PD Chain
     inline constexpr const char* scan    = "scan";
     inline constexpr const char* copies  = "copies";
     inline constexpr const char* spread  = "spread";
@@ -15,6 +15,7 @@ namespace ID
     inline constexpr const char* fm      = "fm";
     inline constexpr const char* ratio   = "ratio";
     inline constexpr const char* fold    = "fold";
+    inline constexpr const char* pdSine  = "pdSine";   // PD CHAIN: sine -> square phase distortion
 
     // sample voice: region, playback, tuning
     inline constexpr const char* regStart  = "regStart";
@@ -106,9 +107,9 @@ namespace ID
 
 inline constexpr int kMaxSteps = 16;
 
-inline const juce::StringArray& modeNames()   { static juce::StringArray a { "GRAIN", "RESYNTH x4", "FM SOURCE" }; return a; }
+inline const juce::StringArray& modeNames()   { static juce::StringArray a { "GRAIN", "RESYNTH x4", "FM SOURCE", "PD CHAIN" }; return a; }
 inline const juce::StringArray& rateNames()   { static juce::StringArray a { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }; return a; }
-inline const juce::StringArray& shapeNames()  { static juce::StringArray a { "SAW DOWN", "SQUARE", "TRIANGLE", "RAMP UP" }; return a; }
+inline const juce::StringArray& shapeNames()  { static juce::StringArray a { "SAW DOWN", "SQUARE", "TRIANGLE", "RAMP UP", "DIP" }; return a; }
 inline const juce::StringArray& targetNames() { static juce::StringArray a { "Scan position", "Cutoff", "FM amount", "Fold", "Volume only" }; return a; }
 inline const juce::StringArray& fltNames()    { static juce::StringArray a { "LOWPASS", "BANDPASS", "NOTCH", "COMB" }; return a; }
 inline const juce::StringArray& tuneModeNames() { static juce::StringArray a { "PITCH", "FM", "SWITCH" }; return a; }
@@ -152,7 +153,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     };
     auto skew = [] (float lo, float hi, float centre) { NormalisableRange<float> r (lo, hi); r.setSkewForCentre (centre); return r; };
 
-    c (ID::mode, "Source Mode", modeNames(), 1);
+    c (ID::mode, "Source Mode", modeNames(), 3);
     f (ID::scan, "Scan", { 0.0f, 1.0f }, 0.38f, pct);
     i (ID::copies, "Copies", 1, 8, 4);
     f (ID::spread, "Spread", { 0.0f, 90.0f }, 22.0f, [] (float v, int) { return String (roundToInt (v)) + juce::String (CharPointer_UTF8 ("\xc2\xb0")); });
@@ -161,6 +162,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     f (ID::fm, "FM", { 0.0f, 1.0f }, 0.35f, pct);
     f (ID::ratio, "Ratio", { 0.5f, 8.0f, 0.5f }, 2.0f, [] (float v, int) { return String (v, 1) + ":1"; });
     f (ID::fold, "Fold", { 0.0f, 1.0f }, 0.2f, pct);
+    f (ID::pdSine, "Sine PD", { 0.0f, 1.0f }, 0.44f, pct);
 
     f (ID::regStart, "Region Start", { 0.0f, 1.0f }, 0.0f, pct);
     f (ID::regEnd, "Region End", { 0.0f, 1.0f }, 1.0f, pct);

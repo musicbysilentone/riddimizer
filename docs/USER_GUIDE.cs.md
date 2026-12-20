@@ -23,7 +23,7 @@ takže každý úder je stejně tvrdý.
 | `<` `>` | Předchozí / další výsledek RIDDIMIZE (posledních 64). |
 | Jméno patche | Název samplu · číslo seedu. |
 | **A / B** | Dvě paměti pro porovnání. Přepnutím se aktuální stav uloží do původního slotu. |
-| **LEVEL MATCH** | Při každé změně patche (RIDDIMIZE, nový sample, A/B, historie) si plugin na pozadí potichu vyrenderuje jeden pattern, změří hlasitost (cíl cca −16 dB RMS) a nastaví korekci **ještě než zahraješ**. Ta pak drží pevně, takže se hlasitost během hraní nikdy nemění. Vedle je vidět korekce v dB. |
+| **LEVEL MATCH** | Po každé změně zvuku (RIDDIMIZE, nový sample, A/B, historie i ruční otočení knobu; ne mute/solo a OUT) si plugin na pozadí potichu vyrenderuje jeden pattern, změří hlasitost (cíl cca −16 dB RMS) a nastaví korekci **ještě než zahraješ**. Ta pak drží pevně, takže se hlasitost během hraní nikdy nemění. Vedle je vidět korekce v dB. |
 | **OUT** | Výstupní hlasitost. Na konci je měkký limiter, takže výstup nepřekročí 0 dBFS. |
 
 ## Co je nového ve verzi 1.1
@@ -61,6 +61,7 @@ Krátké samply (do 10 s) se ukládají přímo do projektu, takže projekt fung
 
 | Režim | Jak to zní | Co se děje |
 |---|---|---|
+| **PD CHAIN** (výchozí) | tlustý, zrnitý riddim (podle Serum presetu SQUARE 4) | Nehrající **sinus** fázově zkresluje (PD) nehrající **square** a ten fázově zkresluje **sample**. Slyšet je jen sample. V tomto režimu jsou knoby enginu **SINE PD** (sinus → square), **SQ PD** (square → sample) a **SQ RATIO** (o kolik je square výš, 2 = o oktávu). |
 | **GRAIN** | organický, „mluvící“ | Sample se čte v grainech od pozice SCAN, přeladěných na hranou notu. |
 | **RESYNTH x4** | klasický riddim bzučák | Ze samplu se vyřízne 64 jednotlivých period (napříč celým samplem), z nich se postaví pásmově omezená wavetable a hraje se ve více fázově posunutých kopiích (Square×4 princip). |
 | **FM SOURCE** | agresivní, kovový | Square nosná vlna, kterou fázově moduluje sample. |
@@ -123,7 +124,7 @@ Step sekvencer synchronizovaný na tempo hostitele, který bas seká a zároveň
   - sloupce: hodnota modulace v kroku (táhni nahoru a dolů)
   - kroužek označuje krok, který právě hraje
 - **Drives**: hlavní cíl modulace: *Scan position*, *Cutoff*, *FM amount*, *Fold* nebo *Volume only*.
-- **Tvar kroku**: *SAW DOWN* (každý úder se otevře a zavře, klasický wub), *SQUARE*, *TRIANGLE*, *RAMP UP*.
+- **Tvar kroku**: *DIP* (na začátku kroku spadne na nulu a pomalu se vrací nahoru, převzato z LFO Serum presetu), *SAW DOWN* (každý úder se otevře a zavře, klasický wub), *SQUARE*, *TRIANGLE*, *RAMP UP*.
 - **STEPS**: délka patternu (1–16).
 - **SWING**, **GATE**: posun sudých kroků a kolik z kroku zní.
 - **DEPTH**: síla hlavní modulace.

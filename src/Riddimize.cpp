@@ -48,8 +48,9 @@ void riddimize (juce::AudioProcessorValueTreeState& state, const SampleData& dna
     // ---- 01/02 engine
     if (! locks.engine)
     {
-        int mode = tonal ? 1 : (noisy ? 0 : (percussive ? 2 : 1));
-        if (r.nextFloat() < 0.25f) mode = r.nextInt (3);
+        int mode = noisy ? 0 : (percussive ? 2 : 3);
+        if (tonal && r.nextFloat() < 0.2f) mode = 1;
+        if (r.nextFloat() < 0.15f) mode = r.nextInt (4);
         s.set (ID::mode, (float) mode);
 
         const auto& hs = dna.hotspots;
@@ -61,6 +62,15 @@ void riddimize (juce::AudioProcessorValueTreeState& state, const SampleData& dna
         s.set (ID::fm, range (r, 0.0f, noisy ? 0.25f : 0.5f));
         s.set (ID::ratio, pickWeighted<float> (r, { { 0.5f, 1 }, { 1.0f, 2 }, { 2.0f, 2 }, { 3.0f, 1 } }));
         s.set (ID::fold, range (r, 0.0f, 0.4f));
+        if (mode == 3)
+        {
+            // values around the SQUARE 4 (12) Serum patch
+            s.set (ID::fm, range (r, 0.35f, 0.85f));      // square -> sample PD
+            s.set (ID::pdSine, range (r, 0.25f, 0.65f));  // sine -> square PD
+            s.set (ID::ratio, pickWeighted<float> (r, { { 2.0f, 6 }, { 1.0f, 2 }, { 4.0f, 1 } }));
+            s.set (ID::copies, pickWeighted<int> (r, { { 4, 2 }, { 6, 2 }, { 7, 3 } }));
+            s.set (ID::detune, range (r, 4.0f, 18.0f));
+        }
     }
 
     // ---- 03 sub (always clean & mono; only level / octave / shape move)
@@ -94,7 +104,7 @@ void riddimize (juce::AudioProcessorValueTreeState& state, const SampleData& dna
             s.set (ID::stepOn (i), on ? 1.0f : 0.0f);
             s.set (ID::stepVal (i), i == 0 ? 1.0f : range (r, 0.4f, 1.0f));
         }
-        s.set (ID::shape, (float) pickWeighted<int> (r, { { 0, 5 }, { 1, 2.5f }, { 2, 1.5f }, { 3, 1 } }));
+        s.set (ID::shape, (float) pickWeighted<int> (r, { { 4, 5 }, { 0, 3 }, { 1, 1.5f }, { 2, 1 }, { 3, 0.5f } }));
         s.set (ID::target, (float) pickWeighted<int> (r, { { 0, 4 }, { 1, 3 }, { 2, 2 }, { 3, 1 } }));
         s.set (ID::depth, range (r, 0.4f, 0.9f));
         s.set (ID::amtCut, range (r, 0.1f, 0.4f));

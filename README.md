@@ -51,6 +51,8 @@ downloads the newest successful build and runs the installer.
 4. Shape it with the five macros: **GRIT**, **WUB**, **METAL**, **SQUASH**, **FLOW**.
 5. Notes 96–99 (C6–D#6) trigger fills: gunshot, stop, reverse, bend. Drag a fill's **WAV** tab (or the pattern loop) straight into your DAW.
 
+What's new in 1.2: the **PD CHAIN** engine (a silent sine phase-distorts a silent square, which phase-distorts the sample) and the **DIP** step shape, both taken from a Serum 2 riddim patch; level match re-measures after every sound change.
+
 What's new in 1.1: note ADSR + step fades, sample region / play speed / tuning with **TUNE MODE** (pitch, FM or switching per step),
 browsing samples in a folder, mute/solo for the sample and the sub, master distortion, fills rendered to WAV,
 **LEVEL MATCH** (learns a patch's loudness, then keeps it fixed) and built-in update checks.

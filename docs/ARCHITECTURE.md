@@ -56,6 +56,16 @@ Per sample:
 - **OTT**: Linkwitz-Riley split at 88.3 Hz and 2.5 kHz (low band all-passed at 2.5 kHz to stay phase-aligned). Per band (stereo-linked, dB-domain envelope): downward ~40:1 above the threshold, upward 4:1 below `threshold − window` (windows 7 / 11.6 / 5.3 dB from the Ableton preset), attack 47.8/22.4/13.5 ms and release 282/282/133 ms scaled by TIME. DEPTH mixes against the unprocessed band sum.
 - **Tame EQ** (peaking, Q 1.4) and **soft clip** `c·tanh(x/c)`.
 
+## PD CHAIN engine (1.2)
+
+Modelled on the Serum 2 patch "SQUARE 4 (12)": Osc A (wavetable, unison 7) is warped by *PD from Osc B*, Osc B (square, one octave up) is itself warped by *PD from a sine*, and only Osc A is audible. Here:
+
+```
+sine(f) ──PD (SINE PD × 0.5 cycles)──► square(f × SQ RATIO, band-limited) ──PD (SQ PD × 0.6 cycles)──► sample frames(f) × N copies
+```
+
+The step shape **DIP** reproduces that patch's LFO (1 → 0 at 2 %, 0.5 at 64 %, 1 at 87 % of the step). RIDDIMIZE now picks PD CHAIN for most material.
+
 ## Envelopes, region, tuning (1.1)
 
 - **Note ADSR** (linear segments) multiplies both the sample voice and the sub; **step fades** replace the fixed 1.5 / 6 ms gate ramps.

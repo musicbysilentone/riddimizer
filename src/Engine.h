@@ -9,7 +9,7 @@
 struct EngineParams
 {
     int   mode = 1, copies = 4, rate = 2, length = 12, shape = 0, target = 0, subOct = -1;
-    float scan = 0.38f, spread = 22.0f, detune = 6.0f, grainMs = 40.0f, fm = 0.35f, ratio = 2.0f, fold = 0.2f;
+    float scan = 0.38f, spread = 22.0f, detune = 6.0f, grainMs = 40.0f, fm = 0.35f, ratio = 2.0f, fold = 0.2f, pdSine = 0.44f;
     float regStart = 0.0f, regEnd = 1.0f, playSpeed = 0.0f, sampleSemis = 0.0f;
     int   tuneMode = 0; // 0 pitch, 1 fm, 2 switch per step
     float ampA = 1.0f, ampD = 400.0f, ampS = 1.0f, ampR = 30.0f, fadeIn = 1.5f, fadeOut = 6.0f;
@@ -86,7 +86,7 @@ private:
     // oscillator state
     static constexpr int kMaxCopies = 8;
     std::array<double, kMaxCopies> phase {};
-    double modPhase = 0.0, tunePhase = 0.0;
+    double modPhase = 0.0, tunePhase = 0.0, sinePhase = 0.0, sqPhase = 0.0;
     struct Grain { double pos = 0.0; int age = 0, len = 1; bool active = false; };
     std::array<std::array<Grain, 2>, kMaxCopies> grains {};
     juce::Random rng { 1234 };

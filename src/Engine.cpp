@@ -30,6 +30,8 @@ void Engine::restartNote()
     phase.fill (0.0);
     modPhase = 0.0;
     tunePhase = 0.0;
+    sinePhase = 0.0;
+    sqPhase = 0.0;
     subPhase = 0.0;
     rng.setSeed (1234); // same grain jitter on every note -> repeatable sound
     for (auto& stream : grains)
@@ -93,7 +95,15 @@ static inline float stepShape (int shape, float frac) noexcept
         case 0: return 1.0f - frac;                          // saw down
         case 1: return 1.0f;                                 // square
         case 2: return 1.0f - std::abs (2.0f * frac - 1.0f); // triangle
-        default: return frac;                                // ramp up
+        case 3: return frac;                                 // ramp up
+        default:                                             // DIP: drop to 0, climb back (Serum LFO from SQUARE 4)
+        {
+            static constexpr float xs[] { 0.0f, 0.0227f, 0.6425f, 0.8729f, 1.0f };
+            static constexpr float ys[] { 1.0f, 0.0f, 0.4957f, 0.9955f, 1.0f };
+            for (int i = 0; i < 4; ++i)
+                if (frac <= xs[i + 1]) return ys[i] + (ys[i + 1] - ys[i]) * (frac - xs[i]) / (xs[i + 1] - xs[i]);
+            return 1.0f;
+        }
     }
 }
 
@@ -284,6 +294,27 @@ void Engine::render (const EngineParams& p, const HostTime& host, int hostOffset
                     phase[(size_t) k] += dir * freq * std::exp2 (det / 1200.0) / sr;
                     const double off = p.spread / 360.0 * k;
                     y += tbl.read (frame, phase[(size_t) k] + off + fmAmt * 0.3 * modv + 0.35 * tuneMod, lvl);
+                }
+                y /= std::sqrt ((float) copies);
+            }
+            else if (p.mode == 3) // PD CHAIN: silent sine -> PD of a silent square -> PD of the sample
+            {
+                sinePhase += freq / sr;
+                sinePhase -= std::floor (sinePhase);
+                sqPhase += freq * p.ratio / sr;
+                sqPhase -= std::floor (sqPhase);
+                const float sine = std::sin (2.0f * dsp::kPi * (float) sinePhase);
+                const float sqv = sq.read (0.0f, sqPhase + 0.5 * p.pdSine * sine, Wavetable::levelFor (freq * p.ratio * 6.0, sr));
+                const auto& tbl = sample->frames;
+                const float frame = (float) pos * (float) (tbl.getNumFrames() - 1);
+                const double pd = 0.6 * fmAmt * sqv;
+                const int lvl = Wavetable::levelFor (freq * (1.0 + p.detune / 1200.0) * (1.0 + 6.0 * fmAmt), sr);
+                for (int k = 0; k < copies; ++k)
+                {
+                    const float det = copies > 1 ? ((float) k / (float) (copies - 1) * 2.0f - 1.0f) * p.detune : 0.0f;
+                    phase[(size_t) k] += dir * freq * std::exp2 (det / 1200.0) / sr;
+                    const double off = p.spread / 360.0 * k;
+                    y += tbl.read (frame, phase[(size_t) k] + off + pd + 0.35 * tuneMod, lvl);
                 }
                 y /= std::sqrt ((float) copies);
             }
