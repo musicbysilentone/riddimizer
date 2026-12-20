@@ -46,7 +46,7 @@ jobs:
 
   macos:
     name: macOS (VST3 + .pkg)
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # Apple Silicon runners are often out of capacity; this still builds a universal binary
     steps:
       - uses: actions/checkout@v4
       - name: Configure (universal arm64 + x86_64)
